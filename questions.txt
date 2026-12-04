@@ -1,0 +1,389 @@
+NYC 311 CLOSURE-TIME PREDICTION — LIKELY AUDIENCE QUESTIONS AND ANSWERS
+=========================================================================
+Project: Analyzing and Predicting Service Request Closure Times (NYC 311, 2025)
+All numbers below come from the notebooks in this repo (test set = Nov–Dec 2025).
+
+Contents
+  A. The problem and the data          (Q1–Q7)
+  B. Cleaning and preparation          (Q8–Q12)
+  C. Features                          (Q13–Q18)
+  D. Train/test design and evaluation  (Q19–Q25)
+  E. Models                            (Q26–Q34)
+  F. Results and interpretation        (Q35–Q42)
+  G. Using the model, limits, future   (Q43–Q50)
+
+
+-------------------------------------------------------------------------
+A. THE PROBLEM AND THE DATA
+-------------------------------------------------------------------------
+
+Q1. What exactly are you predicting?
+A:  How many hours a 311 service request will take to close, measured as
+    closed_date − created_date, using only information available when the
+    request is created.
+    Example: a "Noise - Residential / Loud Music/Party" request to NYPD at
+    23:10 on a Saturday → predicted about 1.5 hours.
+
+Q2. Why is this useful?
+A:  The city could tell residents a realistic wait time when they file, spot
+    requests likely to take unusually long, and plan staffing. Residents get
+    an expectation ("about 2 days") instead of no information.
+
+Q3. Where does the data come from and how big is it?
+A:  NYC Open Data "311 Service Requests". We used every request created in
+    2025: 3,655,042 rows. After cleaning, 3,510,953 closed requests remain.
+
+Q4. Why did you change from classification to regression?
+A:  The first proposal was "will the request be open more than 7 days?"
+    (yes/no). A yes/no label throws away information: a request closed in
+    8 days and one closed in 8 months both become "yes". Predicting hours
+    keeps the full detail, and a 7-day yes/no answer can still be derived
+    from the predicted hours.
+
+Q5. Why only 2025?
+A:  One full, recent year captures all seasons while staying manageable
+    (3.6M rows). It also reflects current agency processes; older years
+    may follow different rules or staffing.
+
+Q6. Which columns did you start with and which did you use?
+A:  The raw export has 44 columns. We kept 18. We removed:
+      - columns that leak the answer (resolution_description,
+        resolution_action_updated_date: written when the case closes);
+      - duplicate columns (agency_name duplicates agency, park_borough is
+        100% equal to borough, x/y state-plane coordinates duplicate
+        latitude/longitude);
+      - columns 95–99.9% empty (taxi_*, bridge_*, vehicle_type, ...);
+      - free-text street names with up to 570k distinct values.
+
+Q7. What is "data leakage" and how did you avoid it?
+A:  Leakage = training with information you would not have when making a
+    real prediction. It produces great scores that fail in practice.
+    Example: resolution_description says "The Police Department responded
+    and ..." — it only exists after closing, so the model could "cheat".
+    We dropped such columns, and our workload features only look at the
+    past (yesterday's volume), never the current or future day.
+
+
+-------------------------------------------------------------------------
+B. CLEANING AND PREPARATION
+-------------------------------------------------------------------------
+
+Q8. Which rows did you remove and why?
+A:  - Open / in-progress requests (58,504): they have no closure time yet.
+    - Durations ≤ 0 hours (63,347): closed before or exactly when created;
+      data-entry or automatic artifacts.
+    - Durations > 270 days (22,238, 0.6%): see Q9.
+    96.1% of the rows were kept.
+
+Q9. Why cap at 270 days?
+A:  The data was downloaded in mid-October 2026. A request created on
+    31 Dec 2025 could have closed at most ~290 days later, while a January
+    request had ~650 days. Without a cap, early months could show longer
+    durations simply because more time had passed. Capping every month at
+    270 days makes them comparable.
+
+Q10. Why predict log(1 + hours) instead of hours?
+A:  Closure time is extremely skewed: median 7.1 h, 75th percentile 67 h,
+    99th percentile 3,673 h (~5 months). With raw hours, a few months-long
+    cases dominate the error and the model ignores the typical request.
+    The log scale compresses the tail, and an error of 1.0 on it means
+    "off by a factor of about 2.7", which treats a 1-hour noise complaint
+    and a 2-month housing case fairly.
+    Example: log1p(1 h) = 0.69, log1p(24 h) = 3.22, log1p(720 h) = 6.58.
+
+Q11. How did you handle missing values?
+A:  - Missing categories → "Unknown" (missing can itself be informative).
+    - Missing descriptor_2 → "None" (it just means no extra detail).
+    - Missing latitude/longitude (1.4%) → the median point of the
+      request's borough, plus a latlon_missing = 1 flag so the model knows.
+
+Q12. Were there duplicate records?
+A:  No. unique_key was unique for all 3.66M rows (checked in notebook 01).
+
+
+-------------------------------------------------------------------------
+C. FEATURES
+-------------------------------------------------------------------------
+
+Q13. What features did the model use?
+A:  32 features in four groups:
+    - 12 categories: agency, complaint_type, descriptor, descriptor_2,
+      location_type, incident_zip, address_type, borough, community_board,
+      council_district, police_precinct, open_data_channel_type
+    - 13 time features: hour, day of week, day of month, weekend, business
+      hours, federal holiday, sin/cos of hour, weekday and month, ...
+    - 2 workload features: agency requests yesterday, same complaint type
+      in the last 7 days
+    - 4 location features: latitude, longitude, latlon_missing,
+      location_freq (how often requests come from that exact spot)
+
+Q14. Which feature matters most?
+A:  The type of request. In LightGBM, complaint_type gives 72% of the total
+    gain, agency 10% and descriptor 7.5%. On its own, descriptor explains
+    78% of the variance of log closure time.
+    Example: NYPD median 1.3 h, HPD 79 h, DOB 384 h, TLC 1,407 h.
+
+Q15. Why use sin and cos for hour and month?
+A:  As plain numbers, hour 23 and hour 0 look far apart (23 vs 0) but are
+    one hour apart. Mapping hour onto a circle with sin(2π·h/24) and
+    cos(2π·h/24) puts them next to each other. For month, it places
+    December next to January, so winter patterns learned in Jan–Feb
+    transfer to Nov–Dec.
+
+Q16. Why not use the month number directly?
+A:  Training covers Jan–Aug, but validation/test are Sep–Dec. The model
+    never sees those month values in training. Trees would treat December
+    like August; one-hot encoding would leave the month effect out for test
+    rows. When we first one-hot encoded month, linear regression shifted
+    every test prediction by a constant, so we removed it.
+
+Q17. What is location_freq and why add it?
+A:  The (log) number of training requests from the same rounded point
+    (~11 m). EDA found one Bronx address generating 3.3% of all 2025
+    requests (almost all residential noise). Repeat hotspots behave
+    differently, so the model gets this count as a signal.
+
+Q18. How did you handle categories with hundreds of values?
+A:  Levels seen fewer than 100 times in training were merged into "Other",
+    to avoid learning from a handful of rows. Each model then uses them in
+    its own way:
+    - Ridge: one-hot columns (1,499 columns in total)
+    - LightGBM: native categorical splits on integer codes
+    - Neural network: a learned embedding vector per level (size 4–32)
+
+
+-------------------------------------------------------------------------
+D. TRAIN/TEST DESIGN AND EVALUATION
+-------------------------------------------------------------------------
+
+Q19. How did you split the data?
+A:  By time: train = Jan–Aug (2,276,698 rows), validation = Sep–Oct
+    (613,161), test = Nov–Dec (621,094). Validation is for tuning; test is
+    used once, at the end.
+
+Q20. Why not a random 80/20 split?
+A:  A random split mixes all months, so the model "sees the future"
+    (e.g. learns December patterns while predicting December). That
+    inflates scores. A time split mimics real use: train on the past,
+    predict new requests.
+
+Q21. Why have a separate validation set?
+A:  If you tune settings on the test set, the test score is no longer
+    honest. We picked Ridge's alpha, LightGBM's number of trees and the
+    network's best epoch on Sep–Oct, then reported Nov–Dec once.
+
+Q22. What does R² = 0.81 mean?
+A:  The model explains 81% of the variation in log closure time across
+    requests. R² = 0 would be no better than predicting the average for
+    everyone; 1 would be perfect.
+
+Q23. What is "within 2×" and why report it?
+A:  The share of requests where the prediction is between half and double
+    the true time. It is easy to explain to non-technical people.
+    Example: true time 10 h → any prediction from 5 h to 20 h counts.
+    Best model: 64.1% of Nov–Dec requests.
+
+Q24. Why is the MAE in hours so large (~149 hours)?
+A:  It is dominated by the few requests that take months. A miss of 2,000
+    hours on one long case outweighs hundreds of good predictions. That's
+    why we also report the median absolute error (5.5 hours for the best
+    model), which describes the typical request.
+
+Q25. What is the baseline and why is it so strong?
+A:  The descriptor lookup: predict the average log closure time of past
+    requests with the same complaint type + descriptor. It reaches
+    R² 0.782 because the request type determines most of the closure
+    time. Any model must beat it to be worth the complexity.
+
+
+-------------------------------------------------------------------------
+E. MODELS
+-------------------------------------------------------------------------
+
+Q26. Which models did you use and why these four?
+A:  - Descriptor lookup baseline: the reference point.
+    - Ridge Regression: a simple, explainable linear model.
+    - LightGBM: gradient-boosted trees, strongest for tabular data,
+      handles categories natively.
+    - Neural network with embeddings: learns flexible interactions and
+      category similarities.
+    Other models (decision tree, random forest, XGBoost, plain linear
+    regression, Lasso) were tried and removed: they scored the same or
+    worse than one of these four.
+
+Q27. Why Ridge instead of plain linear regression?
+A:  With one-hot encoding many columns are redundant: community board
+    already determines borough, and every group of one-hot columns sums to
+    1. 155 of 1,499 columns were linear combinations of others. Plain least
+    squares then has no unique answer; sklearn's solver returned huge
+    coefficients and a test R² of −14,000. The ridge penalty α·Σβ² makes
+    the solution unique and stable.
+
+Q28. How does Ridge train on 2.3 million rows so fast?
+A:  With only ~1,500 columns, we compute the 1,500×1,500 matrix XᵀX once,
+    then solve (XᵀX + αI)β = Xᵀy directly. Each alpha takes under a
+    second; the whole step about 14 seconds.
+
+Q29. How does gradient boosting (LightGBM) work?
+A:  It builds trees one after another. The first tree makes rough
+    predictions; each next tree is fitted to the remaining errors and
+    added with a small weight (learning rate 0.08). After 116 trees, the
+    sum of all trees is the prediction.
+    Example: tree 1 learns "NYPD → short, HPD → long"; later trees refine
+    "HPD heat complaints in winter mornings → longer".
+
+Q30. Why did LightGBM stop at only 116 trees?
+A:  Early stopping: we track the validation error after every tree and stop
+    when it hasn't improved for 50 trees. It stopped early because Sep–Oct
+    behaves differently from Jan–Aug; more trees only fit patterns that
+    don't carry over to new months.
+
+Q31. What are entity embeddings in the neural network?
+A:  Instead of one-hot columns, every category level (e.g. each of 129
+    complaint types) gets a small vector of numbers (up to 32) that is
+    learned during training. Levels that behave similarly end up with
+    similar vectors.
+    Example: the agency-embedding plot in notebook 06 places agencies with
+    similar closure behavior near each other.
+
+Q32. What is the neural network's architecture?
+A:  Embeddings (12 tables) + 20 standardized numeric features
+    → 512 → 256 → 128 → 1 output, each layer Linear → BatchNorm → ReLU →
+    Dropout(0.1). Loss: mean squared error on log hours. Optimizer: AdamW
+    with a one-cycle learning-rate schedule, batch size 4,096. About 363k
+    parameters; trained ~8 minutes on CPU, best at epoch 5 of 8.
+
+Q33. If the neural network is the best single model, why does predict.py
+     use LightGBM?
+A:  - Retrained on Jan–Oct, LightGBM scores best overall (R² 0.809 vs
+      0.792).
+    - It trains in ~35 s vs ~8 min, so it is easy to retrain monthly.
+    - It needs only lightgbm + pandas (no PyTorch) to run.
+    - LightGBM can train quantile models, which give the likely range.
+
+Q34. How did you prevent overfitting?
+A:  Ridge: the L2 penalty. LightGBM: early stopping, min 100 rows per leaf,
+    80% row/feature sampling, L2 regularization. Neural network: dropout,
+    weight decay, early stopping on validation. Plus: rare categories
+    grouped into "Other" and a time-based split.
+
+
+-------------------------------------------------------------------------
+F. RESULTS AND INTERPRETATION
+-------------------------------------------------------------------------
+
+Q35. What are the final results?
+A:  Test set (Nov–Dec 2025):
+      Model                       R²(log)  Median error  Within 2x
+      Descriptor lookup           0.782    5.95 h        58.7%
+      Ridge Regression            0.784    5.61 h        58.8%
+      LightGBM (Jan–Aug)          0.785    6.42 h        61.4%
+      Neural network (Jan–Aug)    0.792    5.71 h        61.2%
+      LightGBM refit (Jan–Oct)    0.809    5.46 h        64.1%
+
+Q36. The models are only slightly better than a lookup table. Is ML worth it?
+A:  The gains are modest but consistent: about +5 points within 2× (58.7%
+    → 64.1%). Across ~3.5M requests a year, that is roughly 190,000 more
+    requests with a good estimate. More importantly, the project shows that
+    most predictability comes from the request type; the rest depends on
+    things not in the data (crew availability, apartment access,
+    inspections).
+
+Q37. Why do all the models score so similarly?
+A:  Once the request type and agency are known, the remaining variation is
+    mostly irreducible noise for creation-time features. Every reasonable
+    model reaches a similar ceiling (R² ~0.78–0.81).
+
+Q38. Why is test performance worse than validation?
+A:  Distribution shift. Nov–Dec is heating season: heat/hot-water
+    complaints rise from ~1% of requests in summer to ~16–20% in winter,
+    and the median closure time is 10.5 h in the test set vs 4.5 h in
+    validation. Example: the neural network's RMSE goes from 0.909 on
+    validation to 0.984 on test.
+
+Q39. What was the single biggest improvement?
+A:  Training on more recent data. Retraining the same LightGBM on Jan–Oct
+    instead of Jan–Aug raised test R² from 0.785 to 0.809 and within-2×
+    from 61.4% to 64.1% — more than any change of algorithm. In practice
+    the model should be retrained regularly.
+
+Q40. Where does the model make the biggest mistakes?
+A:  On very long cases. For requests that took more than 4 weeks (7% of
+    test), only 21% are predicted within 2×, compared with 62–68% for
+    shorter requests. Nothing available at creation tells us a case will
+    get stuck (legal process, failed inspections, backlog).
+
+Q41. For which agencies does the model help most?
+A:  Compared with the lookup baseline (neural network, lower MAE = better):
+    DHS −22%, DPR −9%, DOT −7%, HPD −5%, DEP −5%. Slightly worse for DSNY
+    (+3.5%) and DOHMH (+1%), where the complaint type alone already decides
+    the closure time.
+
+Q42. Is the model biased toward predicting too high or too low?
+A:  No systematic bias: residuals are centered on 0 and the calibration
+    plot (mean predicted vs mean actual in 20 bins) lies close to the
+    diagonal.
+
+
+-------------------------------------------------------------------------
+G. USING THE MODEL, LIMITATIONS, FUTURE WORK
+-------------------------------------------------------------------------
+
+Q43. How can I get a prediction for a new request?
+A:  From the repo root:
+      python predict.py --created "2025-12-02 08:30:15" --agency HPD \
+        --complaint-type "HEAT/HOT WATER" --descriptor "ENTIRE BUILDING" \
+        --borough BRONX --zip 10468
+    Output: predicted 2.0 days, likely range 12.5 hours – 3.6 days.
+    Or pass a CSV: python predict.py examples/sample_requests.csv
+
+Q44. What is the "likely range"?
+A:  The 10th to 90th percentile from two extra LightGBM models trained with
+    a quantile objective. Ideally 80% of real closure times fall inside it.
+    On Nov–Dec it covered 71%: a bit too narrow for the more variable
+    winter months.
+
+Q45. What happens if a field is missing or misspelled?
+A:  Only created_date is required. Missing fields become "Unknown"; values
+    the model has never seen are treated as "Other", and predict.py prints
+    a note so you can check the spelling (python predict.py --list
+    complaint_type shows the valid values).
+
+Q46. How do you know predict.py prepares data the same way as training?
+A:  Notebook 08 rebuilds the Nov–Dec features from raw rows with
+    src/predictor.py and compares them with notebook 03's features: the
+    maximum difference is 0 for all 31 features, and the test score is
+    reproduced exactly (R² 0.809).
+
+Q47. What are the main limitations?
+A:  - Censoring: open requests and cases over 270 days are excluded, so
+      the model learns from requests that do close.
+    - One year of data, and the test set covers winter only.
+    - No information about staffing, weather or the current backlog.
+    - The likely range is too narrow in winter (71% vs 80% target).
+
+Q48. How would you improve the model?
+A:  - Survival analysis (e.g. Cox or accelerated-failure-time models) to
+      use the open/censored requests properly.
+    - Rolling evaluation: train to month m, test on m+1, repeat.
+    - External data: weather (snow, heat waves), open-case backlog per
+      agency, building violation history.
+    - A two-stage model: first classify "same day vs weeks", then predict
+      hours inside each group.
+    - Calibrate the likely range (e.g. conformal prediction).
+
+Q49. Could this be deployed for real?
+A:  Yes, as a decision-support estimate: retrain monthly on the latest
+    data (set TRAIN_THROUGH_MONTH = 12 in notebook 08 and re-run), show the
+    predicted time and range to residents, and monitor accuracy by month
+    and agency to catch drift.
+
+Q50. Is there a fairness concern (e.g. some neighborhoods getting longer
+     predicted times)?
+A:  The model reflects how long requests actually took. If some areas were
+    historically served more slowly, the model will predict longer times
+    there — it describes the past, it does not justify it. Before real
+    use, errors and predicted times should be compared across boroughs
+    and community boards, and predictions should not be used to
+    prioritize service. On its own, location explains little (ZIP or
+    precinct: R² 0.03–0.05), but it is still worth auditing.

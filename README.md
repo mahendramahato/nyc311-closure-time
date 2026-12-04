@@ -55,6 +55,9 @@ Main takeaways:
 12. [Discussion](#12-discussion)
 13. [Limitations & future work](#13-limitations--future-work)
 14. [Metric glossary](#14-metric-glossary)
+15. [Data science concepts used in this project](#15-data-science-concepts-used-in-this-project)
+
+Likely audience questions with answers: [`questions.txt`](questions.txt).
 
 ---
 
@@ -468,3 +471,90 @@ model should be **retrained regularly** (e.g. monthly on a rolling window).
 | **MAE (hours)** | mean absolute error in hours; dominated by the few months-long cases |
 | **Median AE (hours)** | typical miss in hours for a typical request |
 | **Within 2×** | % of requests whose prediction is between half and double the true closure time; the most intuitive accuracy measure here |
+
+## 15. Data science concepts used in this project
+
+A short explanation of every concept the project relies on, with where it appears.
+
+### Problem framing
+| Concept | What it means | In this project |
+|---|---|---|
+| **Supervised learning** | Learn a mapping from inputs (features) to a known answer (label) using past examples | Inputs = request details at creation; label = closure time |
+| **Regression vs classification** | Regression predicts a number; classification predicts a category | Originally "closed within 7 days?" (classification); changed to predicting hours (regression) because it keeps more information |
+| **Target variable** | The quantity the model predicts | `closure_hours = closed_date − created_date`, modelled as `log1p(closure_hours)` |
+| **Data leakage** | Using information during training that would not be available at prediction time, which makes scores unrealistically good | Removed `resolution_description` and `resolution_action_updated_date`; workload features are **lagged** (yesterday / last 7 days only) |
+| **Censoring** | The true value isn't known yet for some rows | Open requests have no closure time, so they were excluded; durations are capped at 270 days so every month has the same observation window |
+
+### Data preparation
+| Concept | What it means | In this project |
+|---|---|---|
+| **Data cleaning** | Fix types, remove impossible values and duplicates | Parsed dates, removed ≤ 0 h and > 270-day durations, validated ZIP codes (notebook 01) |
+| **Missing-value imputation** | Fill gaps with a sensible value, often with a flag | Missing category → `"Unknown"`; missing coordinates → borough centre + `latlon_missing` flag |
+| **Skewed data & log transform** | When a few huge values dominate, `log(1+x)` compresses them | Median 7 h but some requests take months; `log1p` reduced the skew and turned "×10 longer" into "+2.3" |
+| **Outliers / hotspots** | Rare extreme points or very frequent points that can distort a model | One Bronx address had 3.3% of all requests → `location_freq` feature |
+
+### Exploratory data analysis (EDA)
+| Concept | What it means | In this project |
+|---|---|---|
+| **Univariate / bivariate analysis** | Look at one variable's distribution, then how it relates to the target | Target histogram; median closure time by agency, complaint type, hour, month |
+| **Median vs mean** | The median is robust to outliers; the mean is pulled by extreme values | NYPD: median 1.3 h but mean 3.0 h |
+| **η² / variance explained by one column** | R² of predicting the target with each group's mean; a quick, model-free feature ranking | `descriptor` alone explains 78% of the variance |
+| **Seasonality** | Patterns that repeat by time of year | Winter heat complaints rise from ~1% to ~20% of requests and slow the median |
+
+### Feature engineering
+| Concept | What it means | In this project |
+|---|---|---|
+| **Feature engineering** | Create informative inputs from raw columns | 32 features: time, workload, location, categories |
+| **Categorical encoding** | Turn text categories into numbers a model can use | **One-hot** for Ridge; **integer codes** for LightGBM; **embeddings** for the neural network |
+| **High cardinality & rare-level grouping** | Columns with many distinct values; rare levels are merged to avoid fitting noise | Levels seen < 100 times → `"Other"` |
+| **Cyclical encoding** | Represent hour/day/month with sin and cos so the end wraps to the start | 23:00 sits next to 00:00, December next to January |
+| **Lag features** | Use past values of a time series as inputs | Agency requests yesterday; complaint-type requests in the last 7 days |
+| **Standardization** | Rescale numbers to mean 0 and standard deviation 1 | Numeric inputs for Ridge and the neural network |
+| **Fit on training data only** | Learn encoders, scalers and counts from training rows only, then apply them to new data | Category lists, scaling, borough centres and location counts all come from Jan–Aug |
+
+### Evaluation design
+| Concept | What it means | In this project |
+|---|---|---|
+| **Train / validation / test split** | Train on one part, tune on a second, report on a third that is never used for decisions | Train Jan–Aug, validation Sep–Oct, test Nov–Dec |
+| **Time-based split** | For time-ordered data, train on the past and test on the future instead of splitting at random | Prevents the model from seeing December patterns while predicting December |
+| **Baseline** | A simple reference model every real model must beat | Descriptor lookup table (R² 0.782) |
+| **Hyper-parameter tuning** | Choose settings (not learned from data) using the validation set | Ridge α; LightGBM number of trees; neural-network epochs |
+| **Early stopping** | Stop training when validation error stops improving | LightGBM stopped at 116 trees; the network at epoch 8 (best was epoch 5) |
+| **Overfitting vs underfitting** | Overfitting = memorizing training data (training error ≪ validation error); underfitting = too simple to capture the patterns | Learning curves in notebooks 05 and 06 |
+| **Distribution shift (concept drift)** | Data at prediction time differs from training data | Every model scored worse on winter test months than on Sep–Oct; retraining on Jan–Oct fixed part of it |
+| **Retraining / recency** | Refit on the latest data before deploying | LightGBM refit on Jan–Oct: R² 0.785 → 0.809 |
+
+### Models
+| Concept | What it means | In this project |
+|---|---|---|
+| **Linear regression & Ridge (L2 regularization)** | Prediction = weighted sum of features; Ridge adds a penalty `α·Σβ²` that keeps weights small and stable | Ridge on 1,499 one-hot + numeric columns |
+| **Multicollinearity** | Some features are (near-)linear combinations of others, so plain least squares is unstable | 155 of 1,499 columns redundant; plain linear regression gave R² −14,000 before the fix |
+| **Normal equations / Gram matrix** | Solve least squares exactly via `(XᵀX + αI)β = Xᵀy` | Ridge solved exactly in seconds on 2.3M rows |
+| **Decision trees** | Split data with yes/no questions; each leaf predicts an average | Building block of LightGBM |
+| **Gradient boosting** | Add trees one at a time; each new tree corrects the errors of the previous ones | LightGBM, 116 trees with 255 leaves each |
+| **Native categorical splits** | A tree splits on groups of category levels directly instead of one-hot columns | LightGBM handles 470 descriptors without one-hot encoding |
+| **Quantile regression** | Predict a percentile instead of the average | 10th and 90th percentile LightGBM models give the "likely range" in `predict.py` |
+| **Neural network (MLP)** | Layers of weighted sums followed by non-linear activations, trained by gradient descent | 512 → 256 → 128 → 1 with ReLU, BatchNorm and dropout |
+| **Entity embeddings** | Each category level gets a small learned vector; similar levels end up close together | 12 embedding tables of size 4–32 |
+| **Backpropagation, optimizer, learning-rate schedule** | Gradients flow backward to update weights; AdamW adapts step sizes; one-cycle raises then lowers the learning rate | AdamW + OneCycleLR, batch 4,096 |
+| **Regularization** | Techniques that reduce overfitting | Ridge penalty; LightGBM L2, row/feature sampling and min leaf size; NN dropout and weight decay |
+
+### Metrics and interpretation
+| Concept | What it means | In this project |
+|---|---|---|
+| **R², RMSE, MAE, median absolute error** | Variance explained; typical error with big errors penalized (RMSE) or not (MAE) | See the [metric glossary](#14-metric-glossary) |
+| **Within-2× accuracy** | Share of predictions between half and double the true value; easy to explain | Best model: 64.1% |
+| **Feature importance (gain)** | How much each feature reduced the loss inside the trees | complaint_type 72%, agency 10%, descriptor 7.5% |
+| **Residual analysis** | Look at prediction errors to find where the model fails | Errors by closure-time bucket and by agency; > 4-week cases are hard (21% within 2×) |
+| **Calibration** | Whether predicted values match actual values on average across the range | Calibration plot close to the diagonal |
+| **Prediction intervals & coverage** | A range that should contain the true value a given % of the time; coverage checks it | 10–90% range covers 71% on Nov–Dec (target 80%) |
+| **Irreducible error** | Variation the available features can't explain | Why all models land near R² 0.78–0.81 |
+
+### Engineering practice
+| Concept | What it means | In this project |
+|---|---|---|
+| **Reproducibility** | Same data + code → same results | Fixed random seeds; `scripts/run_all.sh`; notebooks saved with outputs |
+| **Train/serve consistency** | Features at prediction time must be computed exactly as in training | `src/predictor.py` rebuilds the notebook-03 features; notebook 08 checks 0 difference |
+| **Model persistence** | Save trained models and preprocessing artifacts to reuse later | `models/final/`: 3 LightGBM models + lookup tables |
+| **Testing** | Automated checks that the code behaves as expected | `tests/test_predict.py`: 6 tests |
+
