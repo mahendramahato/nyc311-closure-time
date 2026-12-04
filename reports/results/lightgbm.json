@@ -1,0 +1,36 @@
+{
+  "model": "LightGBM",
+  "train_seconds": 36.8,
+  "val": {
+    "R2_log": 0.8200359477089598,
+    "RMSE_log": 0.9258277764962405,
+    "MAE_log": 0.6621085878171178,
+    "MAE_hours": 120.9777856810707,
+    "MedAE_hours": 3.494717891286143,
+    "Within_2x_pct": 65.3386304738886
+  },
+  "test": {
+    "R2_log": 0.7852871976176508,
+    "RMSE_log": 1.0003072213079671,
+    "MAE_log": 0.7253359190630646,
+    "MAE_hours": 151.05759462862758,
+    "MedAE_hours": 6.4222237649275264,
+    "Within_2x_pct": 61.418078422911826
+  },
+  "extra": {
+    "best_iteration": 116,
+    "objective": "regression",
+    "learning_rate": 0.08,
+    "num_leaves": 255,
+    "min_data_in_leaf": 100,
+    "feature_fraction": 0.8,
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,
+    "lambda_l2": 1.0,
+    "cat_smooth": 10,
+    "max_cat_to_onehot": 8,
+    "max_bin": 255,
+    "seed": 42,
+    "num_threads": 0
+  }
+}

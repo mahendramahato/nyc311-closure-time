@@ -1,0 +1,6 @@
+model,family,test_R2_log,test_RMSE_log,test_MAE_log,test_MAE_hours,test_MedAE_hours,test_Within_2x_pct,val_RMSE_log,train_seconds
+LightGBM (refit Jan-Oct),Boosting (refit),0.809,0.943,0.678,148.818,5.455,64.114,,39.4
+Neural Network (MLP),Neural network,0.792,0.984,0.717,152.537,5.706,61.21,0.909,502.2
+LightGBM,Boosting,0.785,1.0,0.725,151.058,6.422,61.418,0.926,36.8
+Ridge Regression,Linear,0.784,1.002,0.747,154.812,5.614,58.768,0.969,14.4
+Baseline Descriptor Lookup,Baseline,0.782,1.007,0.747,155.151,5.953,58.677,0.99,0.1

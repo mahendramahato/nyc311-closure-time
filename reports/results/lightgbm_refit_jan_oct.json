@@ -1,0 +1,15 @@
+{
+  "model": "LightGBM (refit Jan-Oct)",
+  "train_seconds": 39.4,
+  "test": {
+    "R2_log": 0.8091406214517581,
+    "RMSE_log": 0.9431074739853916,
+    "MAE_log": 0.6781882047142899,
+    "MAE_hours": 148.81811645151424,
+    "MedAE_hours": 5.454561742175643,
+    "Within_2x_pct": 64.11364463350154
+  },
+  "extra": {
+    "num_boost_round": 145
+  }
+}

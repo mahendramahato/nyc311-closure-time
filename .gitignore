@@ -1,0 +1,19 @@
+# generated data and models (re-created by running the notebooks)
+data/processed/
+models/*
+!models/final/
+reports/results/predictions/
+*.parquet
+*.csv
+!reports/results/*.csv
+
+# python / jupyter
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+venv/
+.DS_Store
+
+# needed to run predict.py
+!models/final/*.parquet
+!examples/*.csv

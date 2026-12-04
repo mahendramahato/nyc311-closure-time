@@ -1,0 +1,15 @@
+{
+  "model": "LightGBM (median + 10%/90% quantile models)",
+  "trained_on_months": "2025-01..2025-10",
+  "num_boost_round": 145,
+  "test_period": "2025-11..2025-12",
+  "test_metrics": {
+    "R2_log": 0.8091409699148594,
+    "RMSE_log": 0.9431066130418329,
+    "MAE_log": 0.6781873805550922,
+    "MAE_hours": 148.81811598611125,
+    "MedAE_hours": 5.454722222222223,
+    "Within_2x_pct": 64.11396664595054
+  },
+  "range_coverage_pct": 71.21337510908172
+}

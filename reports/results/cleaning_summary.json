@@ -1,0 +1,10 @@
+{
+  "rows_loaded": 3655042,
+  "after_keep_closed": 3596538,
+  "removed_nonpositive": 63347,
+  "removed_over_270_days": 22238,
+  "after_duration_filter": 3510953,
+  "duplicates_removed": 0,
+  "final_rows": 3510953,
+  "kept_pct_of_loaded": 96.06
+}

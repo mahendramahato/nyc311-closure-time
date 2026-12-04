@@ -1,0 +1,7 @@
+created_date,agency,complaint_type,descriptor,descriptor_2,location_type,incident_zip,address_type,borough,community_board,council_district,police_precinct,latitude,longitude,open_data_channel_type
+2025-11-15 23:10:42,NYPD,Noise - Residential,Loud Music/Party,,Residential Building/House,11226,ADDRESS,BROOKLYN,14 BROOKLYN,40,Precinct 70,40.6453,-73.958,MOBILE
+2025-12-02 08:30:15,HPD,HEAT/HOT WATER,ENTIRE BUILDING,NO HEAT,RESIDENTIAL BUILDING,10468,ADDRESS,BRONX,07 BRONX,14,Precinct 52,40.8687,-73.8985,PHONE
+2025-11-20 14:05:51,DOT,Street Condition,Pothole,,,11375,INTERSECTION,QUEENS,06 QUEENS,29,Precinct 112,40.7209,-73.8448,ONLINE
+2025-11-03 10:47:09,DOHMH,Rodent,Rat Sighting,,3+ Family Apt. Building,10027,ADDRESS,MANHATTAN,10 MANHATTAN,09,Precinct 28,40.8116,-73.9465,ONLINE
+2025-12-10 19:22:33,NYPD,Illegal Parking,Blocked Hydrant,,Street/Sidewalk,10314,ADDRESS,STATEN ISLAND,02 STATEN ISLAND,50,Precinct 122,,,MOBILE
+2025-11-28 07:15:02,DSNY,Dirty Condition,Trash,,Sidewalk,,,BROOKLYN,,,,,,ONLINE

@@ -1,0 +1,6 @@
+bucket,share_%,Neural Network (MLP) MAE_log,Descriptor baseline MAE_log,Neural Network (MLP) within 2x %
+<1 h,20.36,0.66,0.76,62.52
+1–24 h,37.59,0.67,0.65,63.09
+1–7 days,27.32,0.63,0.64,67.8
+1–4 weeks,7.53,0.7,0.72,62.84
+> 4 weeks,7.21,1.46,1.68,21.0
