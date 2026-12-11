@@ -1,7 +1,7 @@
 """Predict NYC 311 closure time for new service requests.
 
 Turns raw request rows (the same columns as ``nyc311_2025_trimmed.csv``) into exactly the features
-built in notebook 03, then applies the final LightGBM models saved by notebook 08:
+built in notebook 03, then applies the final LightGBM models saved by notebook 07:
 
 * a median model  -> point prediction
 * a 10th-percentile and a 90th-percentile model -> a "likely range"
@@ -35,6 +35,11 @@ INPUT_COLS = ["created_date"] + CAT_COLS + ["latitude", "longitude"]
 
 # ------------------------------------------------------------------ cleaning (same as notebook 01)
 def clean_input(raw: pd.DataFrame) -> pd.DataFrame:
+    """Apply the notebook-01 cleaning rules to raw request rows.
+
+    Missing columns are added as empty, dates and coordinates are parsed, invalid ZIP codes become
+    missing, and empty categories become "Unknown" ("None" for descriptor_2), exactly as in training.
+    """
     df = raw.copy()
     for c in INPUT_COLS:
         if c not in df.columns:
@@ -42,6 +47,7 @@ def clean_input(raw: pd.DataFrame) -> pd.DataFrame:
     df["created_date"] = pd.to_datetime(df["created_date"], errors="raise")
     df["latitude"] = pd.to_numeric(df["latitude"], errors="coerce").astype("float64")
     df["longitude"] = pd.to_numeric(df["longitude"], errors="coerce").astype("float64")
+    # NYC ZIP codes have 5 digits and start with 1; anything else (typos, other states) -> missing
     zip_ = df["incident_zip"].astype("string").str.strip().str[:5]
     df["incident_zip"] = zip_.where(zip_.str.fullmatch(r"1\d{4}", na=False))
     # numbers typed without leading zero / as int (e.g. council_district 5 -> "05")
@@ -53,7 +59,7 @@ def clean_input(raw: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-# ------------------------------------------------------------------ artifact building (notebook 08)
+# ------------------------------------------------------------------ artifact building (notebook 07)
 def _lag_table(clean: pd.DataFrame, key: str, window: int, train_months: int = 8):
     """Lagged daily volume per key — identical to notebook 03 `lagged_volume`."""
     date = clean["created_date"].dt.normalize()
@@ -76,8 +82,10 @@ def build_artifacts(clean: pd.DataFrame, spec: dict, out_dir: Path = FINAL_DIR) 
     is_train = clean["created_date"].dt.month <= 8          # notebook 03 fitted these on Jan–Aug
 
     ag, ag_next, ag_recent = _lag_table(clean, "agency", 1)
+    ag7, ag7_next, ag7_recent = _lag_table(clean, "agency", 7)       # added after the EDA (notebook 03)
     ct, ct_next, ct_recent = _lag_table(clean, "complaint_type", 7)
     ag.to_parquet(out_dir / "agency_volume_lag1.parquet", index=False)
+    ag7.to_parquet(out_dir / "agency_volume_lag7.parquet", index=False)
     ct.to_parquet(out_dir / "complaint_volume_lag7.parquet", index=False)
 
     tr = clean[is_train]
@@ -92,6 +100,7 @@ def build_artifacts(clean: pd.DataFrame, spec: dict, out_dir: Path = FINAL_DIR) 
         "cat_cols": spec["cat_cols"], "num_cols": spec["num_cols"], "cat_levels": spec["cat_levels"],
         "centroids": centroids.to_dict("index"), "city_center": city_center.to_dict(),
         "volume_fallback": {"agency": {"next": ag_next, "recent": ag_recent},
+                            "agency7": {"next": ag7_next, "recent": ag7_recent},
                             "complaint_type": {"next": ct_next, "recent": ct_recent}},
         "data_last_day": str(clean["created_date"].max().normalize().date()),
     }
@@ -101,6 +110,7 @@ def build_artifacts(clean: pd.DataFrame, spec: dict, out_dir: Path = FINAL_DIR) 
 
 # ------------------------------------------------------------------ predictor
 def readable_duration(hours: float) -> str:
+    """Format a number of hours for people: 0.5 -> '30 min', 60 -> '2.5 days', 400 -> '2.4 weeks'."""
     if hours < 1:
         return f"{hours * 60:.0f} min"
     if hours < 48:
@@ -113,23 +123,36 @@ def readable_duration(hours: float) -> str:
 
 
 class ClosureTimePredictor:
+    """Load the final models once, then call ``predict(df)`` on raw request rows.
+
+    ``model_dir`` must contain the files written by notebook 07: three LightGBM models
+    (median, 10th and 90th percentile), the lagged-volume tables, the location counts and
+    ``predictor_meta.json`` (category lists, borough centres, fallbacks).
+    """
     def __init__(self, model_dir: Path | str = FINAL_DIR, load_models: bool = True):
         import lightgbm as lgb
         d = Path(model_dir)
         if not (d / "predictor_meta.json").exists():
-            raise FileNotFoundError(f"{d} has no saved predictor. Run notebooks/08_final_model_and_prediction.ipynb first.")
+            raise FileNotFoundError(f"{d} has no saved predictor. Run notebooks/07_final_model_and_prediction.ipynb first.")
         self.meta = json.loads((d / "predictor_meta.json").read_text())
         self.models = ({q: lgb.Booster(model_file=str(d / f"lightgbm_{q}.txt")) for q in ("median", "q10", "q90")}
                        if load_models else {})
         self.info = json.loads((d / "model_info.json").read_text()) if (d / "model_info.json").exists() else {}
         self._ag = pd.read_parquet(d / "agency_volume_lag1.parquet")
+        self._ag7 = pd.read_parquet(d / "agency_volume_lag7.parquet")
         self._ct = pd.read_parquet(d / "complaint_volume_lag7.parquet")
         loc = pd.read_parquet(d / "location_counts.parquet")
         self._loc = pd.Series(loc["count"].values, index=loc["key"].values)
+        # category text -> integer code, using the training-period lists (unseen values -> 0 = "Other")
         self._maps = {c: {lvl: i for i, lvl in enumerate(levels)} for c, levels in self.meta["cat_levels"].items()}
 
     # -- features (same as notebook 03)
     def _volume(self, df, key, table, name):
+        """Look up a lagged workload feature (requests per agency/complaint type before that day).
+
+        Dates inside the data use the saved daily table. For later dates the value falls back to the
+        day-after-the-data value or the average of the last 28 days; keys never seen get the median.
+        """
         date = df["created_date"].dt.normalize().astype("datetime64[ns]")
         table = table.assign(date=table["date"].astype("datetime64[ns]"))
         m = df[[key]].assign(date=date.values).merge(
@@ -147,10 +170,12 @@ class ClosureTimePredictor:
         return out.values
 
     def build_features(self, raw: pd.DataFrame) -> pd.DataFrame:
+        """Raw rows -> the 32 model features, in the same order and types as in notebook 03."""
         from pandas.tseries.holiday import USFederalHolidayCalendar
         df = clean_input(raw)
         cd = df["created_date"]
         f = pd.DataFrame(index=df.index)
+        # --- time features: calendar parts, weekend / business-hours / holiday flags
         f["hour"] = cd.dt.hour
         f["dow"] = cd.dt.dayofweek
         month = cd.dt.month
@@ -160,12 +185,16 @@ class ClosureTimePredictor:
         hol = USFederalHolidayCalendar().holidays(cd.min().normalize(), cd.max().normalize() + pd.Timedelta(days=1))
         f["is_holiday"] = cd.dt.normalize().isin(hol).astype("int8")
         f["created_on_exact_minute"] = (cd.dt.second == 0).astype("int8")
+        # cyclical sin/cos encoding so 23:00 sits next to 00:00 and December next to January
         for col, s, period in [("hour", f["hour"], 24), ("dow", f["dow"], 7), ("month", month, 12)]:
             f[f"{col}_sin"] = np.sin(2 * np.pi * s / period)
             f[f"{col}_cos"] = np.cos(2 * np.pi * s / period)
+        # --- workload features (lagged, so they are known when the request is created)
         f["agency_volume_prev_day"] = self._volume(df, "agency", self._ag, "agency")
+        f["agency_volume_prev_7d"] = self._volume(df, "agency", self._ag7, "agency7")
         f["complaint_volume_prev_7d"] = self._volume(df, "complaint_type", self._ct, "complaint_type")
 
+        # --- location: fill missing coordinates with the borough centre (+ flag), count repeat hotspots
         lat, lon = df["latitude"].copy(), df["longitude"].copy()
         f["latlon_missing"] = lat.isna().astype("int8")
         cen, cc = self.meta["centroids"], self.meta["city_center"]
@@ -176,6 +205,7 @@ class ClosureTimePredictor:
         f["location_freq"] = np.log1p(key.map(self._loc).fillna(0).values)
         f.loc[f["latlon_missing"] == 1, "location_freq"] = 0
 
+        # --- categorical columns as integer codes (LightGBM treats them as categories)
         for c in self.meta["cat_cols"]:
             f[c] = df[c].map(self._maps[c]).fillna(0).astype("int32")
         X = f[self.meta["cat_cols"] + self.meta["num_cols"]].copy()

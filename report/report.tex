@@ -1,0 +1,310 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[margin=0.72in,columnsep=0.25in]{geometry}
+\usepackage{mathptmx}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+
+% compact headings and lists so the main text fits in four pages
+\titleformat{\section}{\normalsize\bfseries}{\thesection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{7pt}{3pt}
+\titleformat{\subsection}{\normalsize\itshape}{\thesubsection}{0.5em}{}
+\titlespacing*{\subsection}{0pt}{5pt}{2pt}
+\setlist{nosep,leftmargin=1.2em}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{3pt}
+
+\title{\vspace{-1.4em}\Large\bfseries Analyzing and Predicting Service Request Closure Times\\[2pt]
+\large\mdseries NYC 311, 2025}
+\author{Adil Ratna Tuladhar \quad Mahendra Mahato\\
+\small Department of Computer Science, Boise State University}
+\date{\vspace{-1.6em}}
+
+\begin{document}
+\twocolumn[
+\maketitle
+\begin{center}\begin{minipage}{0.92\textwidth}\small
+\textbf{Abstract.} New Yorkers file millions of non-emergency 311 service requests a year, but are not told
+how long a request will take to close. Using all 3.5 million closed 2025 requests, we predict the
+administrative closure time of a request from information available when it is created. We clean the data,
+model $\log(1+\text{hours})$, run an exploratory analysis whose findings are tested on validation months
+before being used, and compare eight models under a time-based split. On unseen November--December
+requests, the final LightGBM model, retrained on the most recent months, reaches $R^2=0.809$ on log hours,
+places 64\% of predictions within a factor of two of the true time and has a median error of 5.5 hours.
+The type of request explains most of the predictable variation; four very different models tie, and
+training on recent data helps more than the choice of algorithm.
+\end{minipage}\end{center}\vspace{0.8em}]
+
+\section{Introduction}
+New York City's 311 system lets residents report problems such as noise, missing heat or potholes, and
+routes each request to a city agency. The full record of requests is public on NYC Open Data~\cite{nycopendata}.
+When a request is filed, the resident is not told how long it will take. An estimate would set expectations
+and could help agencies spot requests that are likely to drag on.
+
+We study whether the time until a request is \emph{administratively closed} can be predicted from
+information known at submission: what was reported, which agency handles it, where, when, and how busy
+the agency has recently been. We predict the recorded closure time, not the time to fix the problem: a
+closure record is an administrative event and does not guarantee that the problem was resolved. Our
+research questions are: \textbf{(RQ1)} Is closure time predictable from creation-time information?
+\textbf{(RQ2)} Which model performs best? \textbf{(RQ3)} Does historical request volume help?
+\textbf{(RQ4)} Does geography help? \textbf{(RQ5)} Which features drive longer or shorter closure times?
+\textbf{(RQ6)} Does accuracy differ across complaint types and areas?
+
+Previous work has used 311 data to study who reports problems~\cite{kontokosta2017equity} and, recently,
+to estimate service times with spatial--temporal deep models on a smaller city dataset~\cite{asif2025must2}.
+We focus on a transparent pipeline at the scale of a full year of New York City requests, with strict
+time-based evaluation and explanations of what drives the predictions.
+
+\section{Methodology}
+
+\subsection{Data, cleaning and target}
+We use all 3,655,042 requests created in 2025 from the dataset \emph{311 Service Requests from 2010 to
+Present}~\cite{nycopendata}, downloaded in October 2026. Of its 44 columns we keep 18. We drop columns
+that are written only when a request closes (resolution text and date, which would leak the answer),
+duplicates of kept columns, columns that are 95--99.9\% empty, and free-text street fields.
+We compute the target as $y=\text{closed\_date}-\text{created\_date}$ in hours and remove requests that
+are not closed or have no closed date (58,504), durations $\le 0$ (63,347; e.g.\ a pothole logged after it
+was fixed) and durations over 270 days (22,238), which keeps every month comparable given the download
+date. This leaves 3,510,953 requests (96.1\%). Invalid ZIP codes and missing categories become an explicit
+``Unknown'' level.
+
+The target is extremely skewed: median 7.1\,h, mean 190.6\,h, 99th percentile 3,673\,h. Trained on raw
+hours, a model would mostly fit the few months-long cases. We therefore model $\log(1+y)$, which reduces
+the skewness from 5.6 to 0.72 and measures errors as ratios (being $2\times$ off counts the same for a
+1-hour and a 100-hour request). Predictions are converted back with $e^{\hat y}-1$.
+
+\subsection{Exploratory data analysis}
+We produced 28 charts covering closure duration, geography, time and request volume. To separate real
+effects from differences in what is reported, we also compare each request with the citywide average for
+the same complaint type and descriptor (``complaint-mix adjusted''). The findings that shaped the models:
+\begin{itemize}
+\item \textbf{Request type dominates.} NYPD closes 99\% of its requests within a day, HPD (housing) only
+13\%; agency medians range from 1.3\,h to 3,532\,h. Used alone, the descriptor explains 78\% of the
+variance of log time, the agency 64\% and the borough 0.6\%.
+\item \textbf{Season and drift.} Monthly medians fall from 15.5\,h in January to about 4\,h in summer and
+rise to 13\,h in December (Fig.~\ref{fig:month}), largely because heat complaints rise from 1\% to 16--20\%
+of requests in winter. Some agencies drift: DOT's median grows from 31\,h to 91\,h over the year.
+\item \textbf{Geography is mostly complaint mix.} Raw borough medians range from 4\,h to 16\,h, but after
+adjusting for complaint mix only the Bronx stands out (+11\%).
+\item \textbf{Workload.} When a complaint type's previous 7 days are busier than its normal level, its
+requests close 8--11\% slower. Month-level volume shows the opposite trend (HPD $\rho=-0.77$), a Simpson's
+paradox caused by the winter complaint mix, so monthly volume is not used.
+\item \textbf{Administrative timing.} DOB records only closure dates (all its closures are stamped at
+midnight) and several agencies close requests in daily batches, which limits achievable accuracy.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics{figures/monthly_median.pdf}
+\caption{Median closure time per month of creation. The validation months are the fastest of the year and
+the test months are slow (heating season), so test scores are lower than validation scores.}
+\label{fig:month}
+\end{figure}
+
+\subsection{Features and time-based split}
+All 32 features are known at creation time. \textbf{Categorical (12):} agency, complaint type, descriptor,
+descriptor~2, location type, ZIP, address type, borough, community board, council district, police
+precinct and submission channel; levels seen fewer than 100 times in training are merged into ``Other''.
+\textbf{Time (13):} hour, weekday, day of month, weekend, business-hours and holiday flags, an
+exact-minute flag, and sine/cosine encodings of hour, weekday and month so that 23:00 is next to 00:00 and
+December next to January. A raw month number is not used because the test months never occur in training.
+\textbf{Workload (3):} requests received by the agency on the previous day and previous 7 days, and by the
+complaint type in the previous 7 days; they count only days before the request.
+\textbf{Location (4):} latitude, longitude (missing values filled with the borough centre plus a flag) and
+the number of earlier training requests from the same location, which captures repeat hotspots.
+
+The data is split by time: \textbf{train} January--August (2,276,698 requests), \textbf{validation}
+September--October (613,161) and \textbf{test} November--December (621,094). Every encoder, count and
+filling value is computed on the training months only. All settings, early-stopping points and EDA-driven
+feature choices are decided on validation; the test months are used once, for the final scores.
+
+Each EDA idea was treated as a hypothesis and kept only if it improved validation RMSE (LightGBM, 0.9258
+before these tests). A 7-day agency workload feature was added (0.9243), and interaction columns for
+the linear model (agency\,$\times$\,hour block, agency\,$\times$\,weekend, complaint\,$\times$\,borough,
+complaint\,$\times$\,hour block) improved it from 0.9693 to 0.9593. A heating-season flag (0.9312) and
+repeat-request counts (0.9247, tiny gain, needs full history) were rejected.
+
+\subsection{Models and metrics}
+We compare eight models, from simplest to most flexible, all predicting $\log(1+y)$:
+\textbf{mean} and \textbf{median baselines} (one constant for every request);
+a \textbf{descriptor lookup} (training mean per complaint type and descriptor), a strong baseline given the EDA;
+\textbf{Linear Regression} on 2,485 one-hot, interaction and standardized numeric columns, solved exactly
+as a minimum-norm least-squares problem on the Gram matrix $X^\top X$, because 303 redundant one-hot
+columns made the default iterative solver diverge;
+a \textbf{Decision Tree} (depth tuned over 8--25, best 16; at least 50 rows per leaf);
+a \textbf{Random Forest}~\cite{breiman2001random} (60 trees, depth 24, 25\% of rows per tree, 50\% of
+features per split); and gradient boosting with \textbf{LightGBM}~\cite{ke2017lightgbm} (255 leaves,
+learning rate 0.08, native categorical splits) and \textbf{XGBoost}~\cite{chen2016xgboost} (depth 10,
+learning rate 0.08). Both boosting models stop when validation error has not improved for 50 rounds.
+Finally, the LightGBM model is \textbf{retrained on January--October} with the same settings and
+$1.25\times$ the number of trees (187), as one would do before deployment; two further LightGBM models
+with a quantile loss give the 10th and 90th percentiles as a ``likely range''. Models are implemented
+with scikit-learn~\cite{pedregosa2011scikit}, LightGBM and XGBoost on a 2-core CPU.
+
+We report, on log hours, $R^2$, RMSE and MAE; in hours, the median absolute error; and
+\textbf{within~2$\times$}, the share of requests whose prediction lies between half and double the true
+time, which is easy to explain to non-experts. Feature effects are explained with SHAP values~\cite{lundberg2017unified}
+computed by LightGBM on 20,000 test requests, and with an ablation that retrains LightGBM without one
+feature group at a time.
+
+\section{Experiments and Discussion}
+
+\subsection{Model comparison (RQ1, RQ2)}
+Table~\ref{tab:results} shows the test results. The constant baselines explain nothing ($R^2\approx0$,
+15\% within $2\times$); the median baseline is slightly negative because $R^2$ compares against the
+test-set mean. The descriptor lookup already reaches $R^2=0.782$, confirming that the type of request
+carries most of the signal. Linear Regression, Random Forest, LightGBM and XGBoost all reach 0.786--0.788:
+on the same training months they are tied, each winning on a different metric (XGBoost on RMSE, LightGBM
+on within~$2\times$, Linear Regression on median error). A single Decision Tree overfits: deeper trees keep
+reducing training error, but validation error is lowest at depth~16, and it ends up below the lookup
+table (0.737). Averaging trees in a Random Forest removes most of this gap.
+
+\begin{table}[t]
+\centering\small
+\caption{Test results (Nov--Dec 2025). $R^2$, RMSE, MAE on $\log(1+\text{hours})$; MedAE in hours.
+All models are trained on Jan--Aug except the last row.}
+\label{tab:results}
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Model & $R^2$ & RMSE & MAE & MedAE & $\le2\times$ & Train \\
+\midrule
+Mean baseline        & $-0.002$ & 2.161 & 1.829 & 13.33 & 15.0\% & 0\,s \\
+Median baseline      & $-0.103$ & 2.267 & 1.834 & 7.07 & 15.7\% & 0\,s \\
+Lookup baseline & 0.782 & 1.007 & 0.747 & 5.95 & 58.7\% & 0\,s \\
+Linear Regression    & 0.787 & 0.996 & 0.741 & \textbf{5.48} & 59.2\% & 23\,s \\
+Decision Tree        & 0.737 & 1.108 & 0.798 & 7.70 & 58.7\% & 27\,s \\
+Random Forest        & 0.786 & 0.998 & 0.730 & 6.43 & 60.8\% & 116\,s \\
+LightGBM             & 0.786 & 0.998 & 0.725 & 6.27 & 61.3\% & 44\,s \\
+XGBoost              & 0.788 & 0.994 & 0.724 & 6.19 & 61.1\% & 82\,s \\
+\midrule
+LightGBM Jan--Oct & \textbf{0.809} & \textbf{0.944} & \textbf{0.679} & 5.49 & \textbf{64.1\%} & 54\,s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The largest improvement comes from data, not from the algorithm. Retraining the same LightGBM on
+January--October raises test $R^2$ from 0.786 to \textbf{0.809}, within~$2\times$ from 61.3\% to 64.1\%
+and lowers the median error from 6.3\,h to 5.5\,h. The added months are closest to the test period: they
+contain the start of the heating season and the agencies' latest behaviour (e.g.\ DOT's slowdown). The
+MAE of 0.679 means a typical prediction is off by a factor of about $e^{0.679}\approx2$. RMSE is about
+$1.4\times$ the MAE because a small group of very long requests is missed by a large amount.
+
+Every model scores worse on test than on validation (LightGBM RMSE 0.921 vs 0.998). The test months are
+winter, which is slower and more variable than September--October (median 10.5\,h vs 4.5\,h,
+Fig.~\ref{fig:month}): a distribution shift that a random split would have hidden.
+So, \textbf{RQ1}: closure time is predictable to a useful degree from creation-time information;
+\textbf{RQ2}: the retrained LightGBM is best overall, and on equal data the four strongest models tie.
+We use LightGBM in our prediction script because it trains in under a minute (about twice as fast as
+XGBoost, making monthly retraining cheap), handles high-cardinality categories natively and supports the
+quantile models used for the likely range.
+
+\subsection{Which features matter (RQ3--RQ5)}
+Fig.~\ref{fig:shap} ranks features by mean $|$SHAP$|$. Complaint type dominates (1.17 log units), followed
+by agency (0.34), location type and descriptor. Housing repair complaints (plumbing, door/window, unsanitary
+condition, water leak, elevator) push predictions up by a factor of 8--10, while noise, illegal parking and
+vendor complaints push them down by a factor of 3--4. The 7-day agency workload is the strongest feature
+we engineered, and repeat hotspot locations close faster ($\times0.82$). Time of day matters little once the
+request type is known.
+
+\begin{figure}[t]
+\centering
+\includegraphics{figures/shap_top10.pdf}
+\caption{Ten most influential features of the final model (mean absolute SHAP value, 20,000 test requests).}
+\label{fig:shap}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\caption{Ablation: LightGBM retrained without one feature group (validation and test RMSE on log hours).}
+\label{tab:ablation}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Features & \# & Val RMSE & Test RMSE & $\le2\times$ \\
+\midrule
+All features            & 32 & \textbf{0.921} & 0.999 & \textbf{61.3\%} \\
+without workload        & 29 & 0.937 & 1.008 & 61.1\% \\
+without geography       & 23 & 0.942 & 0.992 & 60.0\% \\
+without time            & 19 & 0.923 & \textbf{0.982} & 61.1\% \\
+request type only       &  7 & 0.970 & 0.997 & 59.5\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The ablation (Table~\ref{tab:ablation}) answers \textbf{RQ3}: removing the three workload features makes
+the model worse on validation and test (RMSE $+1.0\%$, median error 6.3\,$\to$\,6.8\,h), so historical
+volume helps modestly but consistently. For \textbf{RQ4}, geography improves validation RMSE (0.942\,$\to$\,0.921)
+and the share within~$2\times$ on test (60.0\%\,$\to$\,61.3\%), but test RMSE is slightly lower without
+it: location patterns learned in spring and summer only partly carry over to winter. The same holds for
+time features. We kept both, because feature choices were made on validation and the test months must
+not be used for decisions. Seven request-type columns alone reach nearly the full model's test score
+($R^2$ 0.787), which again shows that \emph{what} is reported matters far more than where or when
+(\textbf{RQ5}).
+
+\subsection{Where the model is right and wrong (RQ6)}
+Fig.~\ref{fig:buckets} groups test requests by their true duration. Accuracy is highest for requests that
+take 1--7 days (70\% within~$2\times$) and stays at 58--64\% for every group up to four weeks, which
+covers 93\% of requests. Requests that take more than four weeks are the weak spot (24\%): about half of
+them are HPD apartment-repair requests, and two such requests can look identical when filed yet close in
+one week or several months; what happens after filing is not in the data. Across complaint types,
+within~$2\times$ ranges from 96\% (food establishment) and 83--85\% (noise, vendor enforcement) to 22\%
+(graffiti); across boroughs it ranges from 60.2\% (Bronx) to 66.5\% (Manhattan), and across community
+boards from 47\% to 78\%. The model improves on the lookup baseline in every borough.
+
+\begin{figure}[t]
+\centering
+\includegraphics{figures/within2x_by_bucket.pdf}
+\caption{Share of predictions within $2\times$ of the true closure time, by true closure time (best
+single model, XGBoost, Nov--Dec test requests).}
+\label{fig:buckets}
+\end{figure}
+
+\subsection{Limitations}
+The test period covers only two winter months; a rolling evaluation over all months would be more robust.
+Requests still open at download time and those longer than 270 days are excluded, so the model is biased
+towards requests that do close; survival models can use such censored cases. Part of the variation is
+administrative timing (date-only or batch closures) that no creation-time feature can explain. The
+10--90\% likely range contains the true time for 72\% of test requests instead of the intended 80\%, so it
+should be recalibrated, for example with conformal prediction.
+
+\section{Conclusion}
+Using only information available when a 311 request is filed, a LightGBM model retrained on recent months
+predicts administrative closure time with $R^2=0.809$ on log hours, puts 64\% of predictions within a
+factor of two of the truth and has a median error of 5.5 hours. The complaint type and descriptor carry
+most of the signal, recent workload adds a consistent gain, and four very different models tie when trained
+on the same months; the clearest improvement came from training on the most recent data. Exploratory
+analysis shaped the target, the split and the features, and testing every EDA idea on validation months
+kept the final evaluation honest. A prediction script that returns an estimate and a likely range for new
+requests is included with the code.
+
+\small
+\begin{thebibliography}{9}\setlength{\itemsep}{1pt}
+\bibitem{nycopendata} NYC Open Data, ``311 Service Requests from 2010 to Present,'' City of New York.
+\url{https://data.cityofnewyork.us/d/erm2-nwe9} (data for 2025 downloaded October 2026).
+\bibitem{kontokosta2017equity} C.~Kontokosta, B.~Hong, and K.~Korsberg, ``Equity in 311 reporting:
+Understanding socio-spatial differentials in the propensity to complain,'' arXiv:1710.02452, 2017.
+\bibitem{asif2025must2} N.~Asif, Z.~Hong, S.~Ren, X.~Zhang, X.~Shang, and Y.~Yuan, ``MuST\textsuperscript{2}-Learn:
+Multi-view spatial-temporal-type learning for heterogeneous municipal service time estimation,''
+arXiv:2508.16503, 2025.
+\bibitem{breiman2001random} L.~Breiman, ``Random forests,'' \emph{Machine Learning}, vol.~45, no.~1,
+pp.~5--32, 2001.
+\bibitem{ke2017lightgbm} G.~Ke, Q.~Meng, T.~Finley, T.~Wang, W.~Chen, W.~Ma, Q.~Ye, and T.-Y.~Liu,
+``LightGBM: A highly efficient gradient boosting decision tree,'' in \emph{Advances in Neural Information
+Processing Systems 30}, 2017.
+\bibitem{chen2016xgboost} T.~Chen and C.~Guestrin, ``XGBoost: A scalable tree boosting system,'' in
+\emph{Proc.\ 22nd ACM SIGKDD Int.\ Conf.\ on Knowledge Discovery and Data Mining}, 2016, pp.~785--794.
+\bibitem{pedregosa2011scikit} F.~Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,''
+\emph{Journal of Machine Learning Research}, vol.~12, pp.~2825--2830, 2011.
+\bibitem{lundberg2017unified} S.~M.~Lundberg and S.-I.~Lee, ``A unified approach to interpreting model
+predictions,'' in \emph{Advances in Neural Information Processing Systems 30}, 2017.
+\end{thebibliography}
+
+\end{document}

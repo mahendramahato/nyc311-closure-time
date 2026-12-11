@@ -1,0 +1,17 @@
+level,mean,size,factor
+Vendor Enforcement,-1.413,106,0.243
+Noise - Commercial,-1.251,301,0.286
+Noise - Street/Sidewalk,-1.228,480,0.293
+Noise - Vehicle,-1.197,190,0.302
+Noise - Residential,-1.12,3210,0.326
+Homeless Person Assistance,-1.12,155,0.326
+Non-Emergency Police Matter,-1.118,110,0.327
+Illegal Parking,-1.087,2985,0.337
+PLUMBING,2.11,410,8.252
+DOOR/WINDOW,2.18,275,8.849
+FLOORING/STAIRS,2.196,132,8.993
+UNSANITARY CONDITION,2.208,582,9.102
+Elevator,2.218,116,9.193
+WATER LEAK,2.22,233,9.211
+APPLIANCE,2.268,118,9.66
+GENERAL,2.277,189,9.743

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Predict how long NYC 311 service requests will take to close.
 
-Run from the repo root (after notebook 08 has saved the model to models/final/).
+Run from the repo root (after notebook 07 has saved the model to models/final/).
 
 1) From a CSV file (same columns as nyc311_2025_trimmed.csv; extra columns are ignored):
        python predict.py examples/sample_requests.csv
@@ -45,7 +45,9 @@ def main() -> None:
         ap.add_argument(f"--{flag.replace('_', '-')}", dest=flag)
     args = ap.parse_args()
 
-    predictor = ClosureTimePredictor()
+    predictor = ClosureTimePredictor()          # loads the three LightGBM models from models/final/
+
+    # --list: show the valid values of one column and stop
 
     if args.list:
         levels = predictor.meta["cat_levels"].get(args.list)
@@ -54,6 +56,7 @@ def main() -> None:
         print("\n".join(l for l in levels if l != "Other"))
         return
 
+    # read the requests: either a CSV file or one request built from the command-line flags
     if args.input_csv:
         df = pd.read_csv(args.input_csv, dtype=str, keep_default_na=False, na_values=[""])
     else:
@@ -69,17 +72,20 @@ def main() -> None:
     if "created_date" not in df.columns:
         sys.exit("input needs a 'created_date' column (e.g. 2025-11-15 23:10:42)")
 
+    # warn about category values the model never saw in training (usually a spelling difference)
     unknown = predictor.unknown_levels(df)
     if unknown:
         print("\nNote - values the model has not seen (treated as 'Other'; check spelling with --list):")
         for c, vals in unknown.items():
             print(f"  {c}: {vals[:5]}{' ...' if len(vals) > 5 else ''}")
 
+    # predict: median estimate + 10th/90th-percentile likely range, in hours and in readable text
     pred = predictor.predict(df)
     show_cols = [c for c in ["created_date", "agency", "complaint_type", "descriptor", "borough"] if c in df.columns]
     result = pd.concat([df.drop(columns=[c for c in pred.columns if c in df.columns]), pred], axis=1)
 
     view = pd.concat([df[show_cols], pred[["predicted", "likely_range"]]], axis=1)
+    # if the true closure time is known (e.g. test requests), score the predictions
     if "actual_closure_hours" in df.columns:
         actual = pd.to_numeric(df["actual_closure_hours"], errors="coerce")
         within = np.abs(np.log1p(pred["predicted_hours"]) - np.log1p(actual)) <= np.log(2)
@@ -98,6 +104,7 @@ def main() -> None:
         print(f"\nRequests: {len(df)} | within 2x of actual: {within.mean():.0%} | "
               f"actual inside likely range: {in_range.mean():.0%} | median abs. error: {err.median():.1f} h")
 
+    # save all input columns plus the predictions next to the input file
     if args.input_csv:
         out = Path(args.output) if args.output else Path(args.input_csv).with_name(Path(args.input_csv).stem + "_predictions.csv")
         result.to_csv(out, index=False)

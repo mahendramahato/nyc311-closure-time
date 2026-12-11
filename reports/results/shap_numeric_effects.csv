@@ -1,0 +1,22 @@
+feature,bin,mean_SHAP,factor
+hour,"(-1, 5]",-0.021,0.98
+hour,"(5, 8]",-0.02,0.98
+hour,"(8, 11]",-0.017,0.98
+hour,"(11, 16]",0.01,1.01
+hour,"(16, 20]",0.016,1.02
+hour,"(20, 23]",0.012,1.01
+complaint_volume_prev_7d,"(-0.001, 671.0]",-0.018,0.98
+complaint_volume_prev_7d,"(671.0, 1529.0]",0.004,1.0
+complaint_volume_prev_7d,"(1529.0, 9561.0]",0.013,1.01
+complaint_volume_prev_7d,"(9561.0, 12010.0]",0.028,1.03
+complaint_volume_prev_7d,"(12010.0, 20308.0]",0.049,1.05
+agency_volume_prev_7d,"(20.999, 5196.0]",0.068,1.07
+agency_volume_prev_7d,"(5196.0, 21906.0]",0.092,1.1
+agency_volume_prev_7d,"(21906.0, 29175.0]",0.07,1.07
+agency_volume_prev_7d,"(29175.0, 33229.0]",0.009,1.01
+agency_volume_prev_7d,"(33229.0, 40065.0]",-0.011,0.99
+location_freq,"(-0.1, 0.0]",0.072,1.08
+location_freq,"(0.0, 2.0]",0.072,1.07
+location_freq,"(2.0, 4.0]",0.031,1.03
+location_freq,"(4.0, 6.0]",-0.069,0.93
+location_freq,"(6.0, 12.0]",-0.195,0.82

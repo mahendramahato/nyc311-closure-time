@@ -1,0 +1,25 @@
+{
+  "model": "Linear Regression",
+  "train_seconds": 23.5,
+  "val": {
+    "R2_log": 0.806789598152619,
+    "RMSE_log": 0.9592958734391375,
+    "MAE_log": 0.7119263098382216,
+    "MAE_hours": 126.58467595523179,
+    "MedAE_hours": 3.501053123567931,
+    "Within_2x_pct": 60.7980611943682
+  },
+  "test": {
+    "R2_log": 0.7870824703893917,
+    "RMSE_log": 0.9961165211750587,
+    "MAE_log": 0.7411552322807751,
+    "MAE_hours": 153.8196136276054,
+    "MedAE_hours": 5.4848692944482895,
+    "Within_2x_pct": 59.23032584439715
+  },
+  "extra": {
+    "solver": "minimum-norm least squares on Gram matrix",
+    "n_features": 2485,
+    "rank": 2182
+  }
+}

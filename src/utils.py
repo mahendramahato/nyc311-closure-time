@@ -56,7 +56,7 @@ def regression_metrics(y_true_log: np.ndarray, y_pred_log: np.ndarray) -> dict:
 
 
 def slug(name: str) -> str:
-    """File-system safe name: 'Neural Network (MLP)' -> 'neural_network_mlp'."""
+    """File-system safe name: 'LightGBM (refit Jan-Oct)' -> 'lightgbm_refit_jan_oct'."""
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
 
 

@@ -1,0 +1,27 @@
+{
+  "model": "Random Forest",
+  "train_seconds": 115.9,
+  "val": {
+    "R2_log": 0.8160898412135028,
+    "RMSE_log": 0.9359231379857486,
+    "MAE_log": 0.6736174362405248,
+    "MAE_hours": 122.88350580108704,
+    "MedAE_hours": 3.634016909262748,
+    "Within_2x_pct": 64.35862685330606
+  },
+  "test": {
+    "R2_log": 0.7862225055526696,
+    "RMSE_log": 0.9981261301473271,
+    "MAE_log": 0.7304447324021698,
+    "MAE_hours": 152.94687650587937,
+    "MedAE_hours": 6.425397527675904,
+    "Within_2x_pct": 60.77389251868477
+  },
+  "extra": {
+    "n_estimators": 60,
+    "max_depth": 24,
+    "min_samples_leaf": 20,
+    "max_features": 0.5,
+    "max_samples": 0.25
+  }
+}

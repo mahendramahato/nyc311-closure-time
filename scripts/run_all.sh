@@ -4,8 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../notebooks"
 for nb in 01_data_understanding_and_cleaning 02_exploratory_data_analysis 03_feature_engineering_and_split \
-          04_baseline_and_ridge_regression 05_lightgbm 06_neural_network 07_model_comparison \
-          08_final_model_and_prediction; do
+          04_baselines_and_linear_models 05_tree_based_models 06_model_comparison \
+          07_final_model_and_prediction; do
   echo "=== running $nb ==="
   jupyter nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=-1 "$nb.ipynb"
 done

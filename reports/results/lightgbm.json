@@ -1,24 +1,24 @@
 {
   "model": "LightGBM",
-  "train_seconds": 36.8,
+  "train_seconds": 44.2,
   "val": {
-    "R2_log": 0.8200359477089598,
-    "RMSE_log": 0.9258277764962405,
-    "MAE_log": 0.6621085878171178,
-    "MAE_hours": 120.9777856810707,
-    "MedAE_hours": 3.494717891286143,
-    "Within_2x_pct": 65.3386304738886
+    "R2_log": 0.8220333315804919,
+    "RMSE_log": 0.9206756553267306,
+    "MAE_log": 0.6568724847944244,
+    "MAE_hours": 121.14353600418964,
+    "MedAE_hours": 3.400427766986337,
+    "Within_2x_pct": 65.68030256327458
   },
   "test": {
-    "R2_log": 0.7852871976176508,
-    "RMSE_log": 1.0003072213079671,
-    "MAE_log": 0.7253359190630646,
-    "MAE_hours": 151.05759462862758,
-    "MedAE_hours": 6.4222237649275264,
-    "Within_2x_pct": 61.418078422911826
+    "R2_log": 0.786131502932788,
+    "RMSE_log": 0.9983385529483408,
+    "MAE_log": 0.724915281425161,
+    "MAE_hours": 151.1015251038991,
+    "MedAE_hours": 6.266841007972597,
+    "Within_2x_pct": 61.34932876505006
   },
   "extra": {
-    "best_iteration": 116,
+    "best_iteration": 150,
     "objective": "regression",
     "learning_rate": 0.08,
     "num_leaves": 255,

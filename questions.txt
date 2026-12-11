@@ -11,6 +11,9 @@ Contents
   E. Models                            (Q26–Q34)
   F. Results and interpretation        (Q35–Q42)
   G. Using the model, limits, future   (Q43–Q50)
+  H. Exploratory data analysis (EDA)   (Q51–Q60)
+  I. The research questions            (Q61–Q68)
+  J. The full model line-up            (Q69–Q71)
 
 
 -------------------------------------------------------------------------
@@ -22,7 +25,7 @@ A:  How many hours a 311 service request will take to close, measured as
     closed_date − created_date, using only information available when the
     request is created.
     Example: a "Noise - Residential / Loud Music/Party" request to NYPD at
-    23:10 on a Saturday → predicted about 1.5 hours.
+    23:10 on a Saturday → predicted about 1.1 hours.
 
 Q2. Why is this useful?
 A:  The city could tell residents a realistic wait time when they file, spot
@@ -112,15 +115,17 @@ A:  32 features in four groups:
       council_district, police_precinct, open_data_channel_type
     - 13 time features: hour, day of week, day of month, weekend, business
       hours, federal holiday, sin/cos of hour, weekday and month, ...
-    - 2 workload features: agency requests yesterday, same complaint type
-      in the last 7 days
+    - 3 workload features: agency requests yesterday, agency requests in
+      the last 7 days (added because of the EDA), same complaint type in
+      the last 7 days
     - 4 location features: latitude, longitude, latlon_missing,
       location_freq (how often requests come from that exact spot)
 
 Q14. Which feature matters most?
-A:  The type of request. In LightGBM, complaint_type gives 72% of the total
-    gain, agency 10% and descriptor 7.5%. On its own, descriptor explains
-    78% of the variance of log closure time.
+A:  The type of request. In LightGBM, complaint_type gives 66% of the total
+    gain, agency 8.4%, location_type 7.5% and descriptor 6.3%. On its own,
+    descriptor explains 78% of the variance of log closure time. SHAP
+    values agree: complaint type has about 3.5× the impact of agency.
     Example: NYPD median 1.3 h, HPD 79 h, DOB 384 h, TLC 1,407 h.
 
 Q15. Why use sin and cos for hour and month?
@@ -147,9 +152,9 @@ Q18. How did you handle categories with hundreds of values?
 A:  Levels seen fewer than 100 times in training were merged into "Other",
     to avoid learning from a handful of rows. Each model then uses them in
     its own way:
-    - Ridge: one-hot columns (1,499 columns in total)
-    - LightGBM: native categorical splits on integer codes
-    - Neural network: a learned embedding vector per level (size 4–32)
+    - Linear Regression: one-hot columns plus interaction columns (2,485
+      in total)
+    - LightGBM and XGBoost: native categorical splits on integer codes
 
 
 -------------------------------------------------------------------------
@@ -169,8 +174,9 @@ A:  A random split mixes all months, so the model "sees the future"
 
 Q21. Why have a separate validation set?
 A:  If you tune settings on the test set, the test score is no longer
-    honest. We picked Ridge's alpha, LightGBM's number of trees and the
-    network's best epoch on Sep–Oct, then reported Nov–Dec once.
+    honest. We picked the Decision Tree's depth, the number of trees for
+    LightGBM and XGBoost, and tested every EDA idea on Sep–Oct, then
+    reported Nov–Dec once.
 
 Q22. What does R² = 0.81 mean?
 A:  The model explains 81% of the variation in log closure time across
@@ -200,72 +206,79 @@ A:  The descriptor lookup: predict the average log closure time of past
 E. MODELS
 -------------------------------------------------------------------------
 
-Q26. Which models did you use and why these four?
-A:  - Descriptor lookup baseline: the reference point.
-    - Ridge Regression: a simple, explainable linear model.
-    - LightGBM: gradient-boosted trees, strongest for tabular data,
-      handles categories natively.
-    - Neural network with embeddings: learns flexible interactions and
-      category similarities.
-    Other models (decision tree, random forest, XGBoost, plain linear
-    regression, Lasso) were tried and removed: they scored the same or
-    worse than one of these four.
+Q26. Which models did you use and why?
+A:  Eight models, from simplest to most complex:
+    - Mean and median baselines: one number for everyone; the "knows
+      nothing" floor (R² ≈ 0).
+    - Descriptor lookup: average time for the same complaint type and
+      descriptor; the strong bar (R² 0.782).
+    - Linear Regression: a simple, explainable linear model.
+    - Decision Tree: one tree; the simplest non-linear model.
+    - Random Forest: average of 60 trees; fixes a single tree's
+      overfitting.
+    - LightGBM and XGBoost: gradient-boosted trees, usually strongest on
+      tabular data; LightGBM is used by predict.py.
+    Going from simple to complex shows how much each step adds.
 
-Q27. Why Ridge instead of plain linear regression?
+Q27. Why did plain Linear Regression need a special solver?
 A:  With one-hot encoding many columns are redundant: community board
     already determines borough, and every group of one-hot columns sums to
-    1. 155 of 1,499 columns were linear combinations of others. Plain least
-    squares then has no unique answer; sklearn's solver returned huge
-    coefficients and a test R² of −14,000. The ridge penalty α·Σβ² makes
-    the solution unique and stable.
+    1. 303 of the 2,485 columns are exact combinations of others. Plain
+    least squares then has no unique answer; sklearn's solver returned
+    huge coefficients and a test R² of −14,000. We solve it with a
+    minimum-norm least-squares solver instead: of all equally good
+    answers it picks the one with the smallest weights (the pseudo-inverse
+    answer). Solved that way, Linear Regression reaches test R² 0.787.
 
-Q28. How does Ridge train on 2.3 million rows so fast?
-A:  With only ~1,500 columns, we compute the 1,500×1,500 matrix XᵀX once,
-    then solve (XᵀX + αI)β = Xᵀy directly. Each alpha takes under a
-    second; the whole step about 14 seconds.
+Q28. How does Linear Regression train on 2.3 million rows so fast?
+A:  With only ~2,500 columns, we compute the 2,485×2,485 matrix XᵀX once
+    in a single pass over the data, then solve (XᵀX)β = Xᵀy directly.
+    The whole step takes about 20 seconds.
 
 Q29. How does gradient boosting (LightGBM) work?
 A:  It builds trees one after another. The first tree makes rough
     predictions; each next tree is fitted to the remaining errors and
-    added with a small weight (learning rate 0.08). After 116 trees, the
+    added with a small weight (learning rate 0.08). After 150 trees, the
     sum of all trees is the prediction.
     Example: tree 1 learns "NYPD → short, HPD → long"; later trees refine
     "HPD heat complaints in winter mornings → longer".
 
-Q30. Why did LightGBM stop at only 116 trees?
+Q30. Why did LightGBM stop at only 150 trees?
 A:  Early stopping: we track the validation error after every tree and stop
     when it hasn't improved for 50 trees. It stopped early because Sep–Oct
     behaves differently from Jan–Aug; more trees only fit patterns that
     don't carry over to new months.
 
-Q31. What are entity embeddings in the neural network?
-A:  Instead of one-hot columns, every category level (e.g. each of 129
-    complaint types) gets a small vector of numbers (up to 32) that is
-    learned during training. Levels that behave similarly end up with
-    similar vectors.
-    Example: the agency-embedding plot in notebook 06 places agencies with
-    similar closure behavior near each other.
+Q31. Why didn't you use a neural network?
+A:  Our data is a table of categories and numbers, where tree-based
+    boosting (LightGBM, XGBoost) is the standard strong choice. Four very
+    different models (Linear Regression, Random Forest, LightGBM, XGBoost)
+    already land within 0.002 R² of each other, which suggests the limit
+    is the information in the data, not the model. A neural network would
+    take much longer to train and tune and would be harder to explain, so
+    we put the effort into features and recent data instead.
 
-Q32. What is the neural network's architecture?
-A:  Embeddings (12 tables) + 20 standardized numeric features
-    → 512 → 256 → 128 → 1 output, each layer Linear → BatchNorm → ReLU →
-    Dropout(0.1). Loss: mean squared error on log hours. Optimizer: AdamW
-    with a one-cycle learning-rate schedule, batch size 4,096. About 363k
-    parameters; trained ~8 minutes on CPU, best at epoch 5 of 8.
+Q32. Why use both LightGBM and XGBoost?
+A:  They are the two most widely used gradient-boosting libraries. Using
+    both checks that the result does not depend on one library's
+    defaults. They tie (R² 0.786 vs 0.788), so the conclusion holds for
+    boosting in general.
 
-Q33. If the neural network is the best single model, why does predict.py
-     use LightGBM?
+Q33. XGBoost is the best single model. Why does predict.py use LightGBM?
 A:  - Retrained on Jan–Oct, LightGBM scores best overall (R² 0.809 vs
-      0.792).
-    - It trains in ~35 s vs ~8 min, so it is easy to retrain monthly.
-    - It needs only lightgbm + pandas (no PyTorch) to run.
+      0.788 for XGBoost trained on Jan–Aug; on the same months the top
+      models are tied at 0.786–0.788).
+    - It trains in ~45 s vs ~80 s for XGBoost, so it is easy to retrain
+      monthly.
     - LightGBM can train quantile models, which give the likely range.
 
 Q34. How did you prevent overfitting?
-A:  Ridge: the L2 penalty. LightGBM: early stopping, min 100 rows per leaf,
-    80% row/feature sampling, L2 regularization. Neural network: dropout,
-    weight decay, early stopping on validation. Plus: rare categories
-    grouped into "Other" and a time-based split.
+A:  Linear Regression: the minimum-norm solution (smallest weights).
+    Decision Tree: depth tuned on validation and min 50 rows per leaf.
+    Random Forest: averaging 60 trees. LightGBM and XGBoost: early
+    stopping, min rows per leaf, 80% row/feature sampling, L2
+    regularization. Plus: rare categories grouped into "Other" and a
+    time-based split.
 
 
 -------------------------------------------------------------------------
@@ -275,11 +288,15 @@ F. RESULTS AND INTERPRETATION
 Q35. What are the final results?
 A:  Test set (Nov–Dec 2025):
       Model                       R²(log)  Median error  Within 2x
+      Mean baseline              -0.002   13.33 h        15.0%
+      Median baseline            -0.103    7.07 h        15.7%
       Descriptor lookup           0.782    5.95 h        58.7%
-      Ridge Regression            0.784    5.61 h        58.8%
-      LightGBM (Jan–Aug)          0.785    6.42 h        61.4%
-      Neural network (Jan–Aug)    0.792    5.71 h        61.2%
-      LightGBM refit (Jan–Oct)    0.809    5.46 h        64.1%
+      Linear Regression           0.787    5.48 h        59.2%
+      Decision Tree               0.737    7.70 h        58.7%
+      Random Forest               0.786    6.43 h        60.8%
+      LightGBM (Jan–Aug)          0.786    6.27 h        61.3%
+      XGBoost                     0.788    6.19 h        61.1%
+      LightGBM refit (Jan–Oct)    0.809    5.49 h        64.1%
 
 Q36. The models are only slightly better than a lookup table. Is ML worth it?
 A:  The gains are modest but consistent: about +5 points within 2× (58.7%
@@ -292,37 +309,42 @@ A:  The gains are modest but consistent: about +5 points within 2× (58.7%
 Q37. Why do all the models score so similarly?
 A:  Once the request type and agency are known, the remaining variation is
     mostly irreducible noise for creation-time features. Every reasonable
-    model reaches a similar ceiling (R² ~0.78–0.81).
+    model reaches a similar ceiling (R² ~0.79–0.81). Only the single
+    Decision Tree (0.737) falls below the lookup, because it overfits.
 
 Q38. Why is test performance worse than validation?
 A:  Distribution shift. Nov–Dec is heating season: heat/hot-water
     complaints rise from ~1% of requests in summer to ~16–20% in winter,
     and the median closure time is 10.5 h in the test set vs 4.5 h in
-    validation. Example: the neural network's RMSE goes from 0.909 on
-    validation to 0.984 on test.
+    validation. Example: LightGBM's RMSE goes from 0.921 on validation
+    to 0.998 on test.
 
 Q39. What was the single biggest improvement?
 A:  Training on more recent data. Retraining the same LightGBM on Jan–Oct
-    instead of Jan–Aug raised test R² from 0.785 to 0.809 and within-2×
-    from 61.4% to 64.1% — more than any change of algorithm. In practice
+    instead of Jan–Aug raised test R² from 0.786 to 0.809 and within-2×
+    from 61.3% to 64.1% — more than any change of algorithm. In practice
     the model should be retrained regularly.
 
 Q40. Where does the model make the biggest mistakes?
 A:  On very long cases. For requests that took more than 4 weeks (7% of
-    test), only 21% are predicted within 2×, compared with 62–68% for
+    test), only 24% are predicted within 2×, compared with 58–70% for
     shorter requests. Nothing available at creation tells us a case will
     get stuck (legal process, failed inspections, backlog).
 
 Q41. For which agencies does the model help most?
-A:  Compared with the lookup baseline (neural network, lower MAE = better):
-    DHS −22%, DPR −9%, DOT −7%, HPD −5%, DEP −5%. Slightly worse for DSNY
-    (+3.5%) and DOHMH (+1%), where the complaint type alone already decides
-    the closure time.
+A:  Compared with the lookup baseline (XGBoost, the best single model;
+    lower MAE = better): DHS −31%, DOT −8%, DCWP −8%, DEP/TLC/DPR −7%,
+    HPD −6%. Slightly worse for NYPD (+2%) and DSNY (+6%), where the
+    complaint type alone already decides the closure time.
 
 Q42. Is the model biased toward predicting too high or too low?
-A:  No systematic bias: residuals are centered on 0 and the calibration
-    plot (mean predicted vs mean actual in 20 bins) lies close to the
-    diagonal.
+A:  Mostly not: residuals are centered on 0, and the calibration plot
+    (mean predicted vs mean actual in 20 bins) lies close to the diagonal
+    for short (< 3 h) and long (> 1 day) predictions. In between,
+    predictions of about 4–10 hours are too high on average: many of those
+    requests actually close in 2–4 hours. That is the gap between the
+    "same-day" and "multi-day" groups the EDA found; a two-stage model
+    would target it.
 
 
 -------------------------------------------------------------------------
@@ -334,13 +356,13 @@ A:  From the repo root:
       python predict.py --created "2025-12-02 08:30:15" --agency HPD \
         --complaint-type "HEAT/HOT WATER" --descriptor "ENTIRE BUILDING" \
         --borough BRONX --zip 10468
-    Output: predicted 2.0 days, likely range 12.5 hours – 3.6 days.
+    Output: predicted 2.5 days, likely range 8.6 hours – 3.9 days.
     Or pass a CSV: python predict.py examples/sample_requests.csv
 
 Q44. What is the "likely range"?
 A:  The 10th to 90th percentile from two extra LightGBM models trained with
     a quantile objective. Ideally 80% of real closure times fall inside it.
-    On Nov–Dec it covered 71%: a bit too narrow for the more variable
+    On Nov–Dec it covered 72%: a bit too narrow for the more variable
     winter months.
 
 Q45. What happens if a field is missing or misspelled?
@@ -350,9 +372,9 @@ A:  Only created_date is required. Missing fields become "Unknown"; values
     complaint_type shows the valid values).
 
 Q46. How do you know predict.py prepares data the same way as training?
-A:  Notebook 08 rebuilds the Nov–Dec features from raw rows with
+A:  Notebook 07 rebuilds the Nov–Dec features from raw rows with
     src/predictor.py and compares them with notebook 03's features: the
-    maximum difference is 0 for all 31 features, and the test score is
+    maximum difference is 0 for all 32 features, and the test score is
     reproduced exactly (R² 0.809).
 
 Q47. What are the main limitations?
@@ -360,7 +382,7 @@ A:  - Censoring: open requests and cases over 270 days are excluded, so
       the model learns from requests that do close.
     - One year of data, and the test set covers winter only.
     - No information about staffing, weather or the current backlog.
-    - The likely range is too narrow in winter (71% vs 80% target).
+    - The likely range is too narrow in winter (72% vs 80% target).
 
 Q48. How would you improve the model?
 A:  - Survival analysis (e.g. Cox or accelerated-failure-time models) to
@@ -371,10 +393,13 @@ A:  - Survival analysis (e.g. Cox or accelerated-failure-time models) to
     - A two-stage model: first classify "same day vs weeks", then predict
       hours inside each group.
     - Calibrate the likely range (e.g. conformal prediction).
+    - Add "repeat request" counts with a stored request history (EDA E2:
+      repeats close 7–21% faster) and per-agency closing-shift timing
+      (EDA A9).
 
 Q49. Could this be deployed for real?
 A:  Yes, as a decision-support estimate: retrain monthly on the latest
-    data (set TRAIN_THROUGH_MONTH = 12 in notebook 08 and re-run), show the
+    data (set TRAIN_THROUGH_MONTH = 12 in notebook 07 and re-run), show the
     predicted time and range to residents, and monitor accuracy by month
     and agency to catch drift.
 
@@ -387,3 +412,199 @@ A:  The model reflects how long requests actually took. If some areas were
     and community boards, and predictions should not be used to
     prioritize service. On its own, location explains little (ZIP or
     precinct: R² 0.03–0.05), but it is still worth auditing.
+
+
+-------------------------------------------------------------------------
+H. EXPLORATORY DATA ANALYSIS (EDA)
+-------------------------------------------------------------------------
+
+Q51. What was the main question of your EDA?
+A:  "What patterns exist in NYC 311 administrative closure durations?"
+    Notebook 02 answers it with 28 charts in five parts: closure duration,
+    geography, time, request volume vs duration, and feature signal. Each
+    chart is followed by "What we found", "Why this visualization matters"
+    and "Recommended next steps".
+
+Q52. What was the single most surprising EDA finding?
+A:  That closure is an administrative record, not a physical event. The
+    Department of Buildings stamps 100% of its closures at exactly
+    midnight: it records only the closure date. Several agencies (DSNY,
+    DOT, DEP, DPR) also show regular spikes one day apart in their
+    durations, because they close requests in daily batches at shift
+    times (e.g. DSNY around 1 pm, HPD in the evening).
+    Consequence: part of the "error" is administrative timing that no
+    model can predict from information available at submission.
+
+Q53. What does "adjusted for complaint mix" mean?
+A:  Each request is compared with the typical closure time of the SAME
+    complaint type + descriptor across the whole city. An area is then
+    called slow only if the same kind of request takes longer there.
+    Example: raw medians say Staten Island (15.9 h) is much slower than
+    Queens (4.1 h). After adjustment both are within ±3% of normal; only
+    the Bronx stands out (11% slower). Queens just reports more quick
+    parking complaints.
+
+Q54. Which areas are really slow, after adjustment?
+A:  - The Bronx: +11% overall, Bronx community boards are typically +14%.
+    - Brooklyn Community Board 15 (Sheepshead Bay): 28.5% of its requests
+      are "unusually long" (slower than 90% of the same complaint type),
+      almost 3× the city average. Half of its illegal-parking requests
+      are unusually slow: median 7.1 h vs 1.5 h citywide.
+    - Bronx Community Board 12: 19.1%, but two-thirds of that comes from
+      one building that filed 115,000 noise complaints.
+    - Fast: Brooklyn boards 02, 06 and 13 (Coney Island, −34%).
+
+Q55. Is the hour of day important?
+A:  Much less than it looks. Raw medians go from 1.7 h (1 am) to 25.8 h
+    (10 am), but at 2 am 74% of requests go to NYPD (fast), at 10 am only
+    34%. Within NYPD the median varies only 1.0–1.7 h by hour. Once the
+    request type is known, the model's hour effect is about ±2%. There
+    are real exceptions: DOT requests made at 2–4 am close in ~8 h vs
+    ~70 h by day (night emergency crews).
+
+Q56. Are requests slower when agencies are busy?
+A:  Yes, modestly. When a complaint type's previous-7-day volume is 1.2×
+    its normal level or more, its requests close 8–11% slower than
+    expected; when it is quiet (0.55×) they close ~2% faster. The effect
+    is strongest for heat complaints (correlation +0.28).
+
+Q57. But your monthly chart shows busy months are FASTER. Which is right?
+A:  Both charts are correct; the monthly one is misleading. That is
+    Simpson's paradox. HPD's busiest months are winter, when most of its
+    requests are heat complaints, which close much faster than its summer
+    repair work. So the month's complaint MIX changes, not the speed of
+    the same work. Comparing the same complaint type in busy vs quiet
+    weeks shows the real effect: busier → slower. That is why monthly
+    agency volume was not used as a feature.
+
+Q58. What did the EDA change in the models?
+A:  Every EDA recommendation was tested on the validation months first:
+    - Added a 7-day agency workload feature (val RMSE 0.9258 → 0.9243).
+    - Added interaction columns to Linear Regression, e.g. agency ×
+      hour-block, complaint × borough (val RMSE 0.9693 → 0.9593).
+    - Kept workload and geography (removing them made validation worse).
+    - Rejected a heat-season flag (made things worse) and repeat-request
+      counts (tiny gain, would need the full request history).
+    - Confirmed: log target, no raw month number, retraining on recent
+      months.
+
+Q59. Why did you test EDA ideas on validation and not on the test set?
+A:  If you choose features by looking at test results, the test set is no
+    longer "unseen": the score becomes optimistic. Validation (Sep–Oct) is
+    for decisions; test (Nov–Dec) is only for the final report. For the
+    same reason, we did NOT remove the time features even though the
+    ablation showed a slightly lower test RMSE without them.
+
+Q60. What does the season do to closure times?
+A:  Winter median 14.6 h vs ~4–6 h in other seasons. Part of that is mix
+    (heat complaints are 18.8% of winter requests vs 1.2% in summer), but
+    even the same complaints are 15% slower in winter. DOT is a special
+    case: it slows down steadily over the year (31 h in Jan → 91 h in
+    Nov), which looks like a growing backlog rather than a season.
+
+
+-------------------------------------------------------------------------
+I. THE RESEARCH QUESTIONS
+-------------------------------------------------------------------------
+
+Q61. Can we predict administrative closure duration using information
+     available when a request is submitted?
+A:  Yes, to a useful but limited degree: R² 0.809 on log hours, 64% of
+    Nov–Dec requests within 2× of the true time, median error 5.5 hours.
+    Reliable for the 93% of requests that close within 4 weeks (62–67%
+    within 2×); weak for the slowest 7% (24% within 2×).
+    Example: Bronx whole-building heat complaint, 2 Dec 8:30 am →
+    predicted 2.5 days, likely range 8.6 hours – 3.9 days.
+
+Q62. Which machine learning model performs best?
+A:  LightGBM retrained on Jan–Oct (R² 0.809, 64.1% within 2×). On the same
+    training months (Jan–Aug) the top four models are tied at R²
+    0.786–0.788: XGBoost has the lowest RMSE, LightGBM the most
+    predictions within 2×, Linear Regression the lowest median error. The lookup reaches 0.782, a single
+    Decision Tree only 0.737, the mean/median baselines ≈ 0. The biggest
+    gain came from retraining on recent data, not from the algorithm.
+
+Q63. Does historical request volume improve prediction accuracy?
+A:  Yes, modestly and consistently. Ablation (retrain LightGBM without the
+    3 workload features): validation RMSE 0.921 → 0.937, test RMSE
+    0.998 → 1.008, median error 6.27 → 6.77 h. The 7-day agency workload
+    is the 8th most influential of 32 features (SHAP).
+
+Q64. Does geographic information improve predictions?
+A:  Somewhat, but not robustly across seasons. Without geography:
+    validation RMSE gets worse (0.921 → 0.942) and fewer test predictions
+    are within 2× (61.3% → 60.0%), but test RMSE is slightly lower
+    (0.992 vs 0.998). Location patterns learned in Jan–Aug carry over only
+    partly to winter. Police precinct and ZIP are the most useful
+    geographic features; the EDA shows real local effects (Bronx +11%,
+    ZIPs −21% to +20% after adjusting for complaint mix).
+
+Q65. Which features contribute most to longer or shorter closure times?
+A:  Complaint type by far (SHAP impact 1.17), then agency (0.34), location
+    type (0.15), descriptor (0.12), police precinct, location frequency,
+    descriptor_2 and the 7-day agency workload.
+    - Shorter: noise complaints, illegal parking, vendor enforcement
+      (3–4× faster), NYPD (×0.69), hotspot locations (×0.82).
+    - Longer: housing repairs (plumbing, door/window, unsanitary
+      condition, water leak, elevator: 8–10× longer), agencies DHS,
+      DOHMH, DOT, TLC, DOB (×1.45–1.76), first-time locations (×1.08),
+      busy weeks for the complaint type (up to ×1.05).
+
+Q66. Does model performance differ across complaint categories and areas?
+A:  Yes. Within 2× by complaint type ranges from 96% (Food
+    Establishment), 83–85% (noise, vendor enforcement), 75% (heat
+    complaints, illegal parking) down to 22% (Graffiti) and 26%
+    (Elevator); housing repairs ~34–38%. By borough: Manhattan 66.5%,
+    Queens 65.6%, Brooklyn 65.1%, Staten Island 64.2%, Bronx 60.2%. By
+    community board: 47% (Brooklyn 15) to 78% (Brooklyn 02).
+
+Q67. Why is EDA important, and did it help the later steps?
+A:  It is where you learn what the data means before a model learns it.
+    Here it: chose the log target and metrics (extreme skew); explained
+    why test scores are lower (seasonality, DOT drift) and motivated
+    retraining (+0.023 R²); added/kept/rejected features with evidence;
+    found data-quality issues (DOB date-only closures, batch closing);
+    set expectations (a lookup already gets R² 0.78); and prevented wrong
+    conclusions (most borough/channel/hour gaps are complaint mix;
+    Simpson's paradox in monthly volume).
+
+Q68. Can the EDA tell us which models will be better?
+A:  Partly. It showed non-linear patterns and interactions (so tree
+    models are worth trying, and Linear Regression needs interaction
+    columns), high-cardinality categories (so native categorical handling
+    fits), a strong single-column baseline (so expect modest
+    gains), and drift (so recency matters more than the algorithm). It
+    could not predict that four different models would tie on Jan–Aug, or that
+    LightGBM would win after retraining: that needed testing on held-out
+    months.
+
+-------------------------------------------------------------------------
+J. THE FULL MODEL LINE-UP
+-------------------------------------------------------------------------
+
+Q69. Why include mean and median baselines that are obviously bad?
+A:  They show what "knowing nothing" scores, so every other number has a
+    reference. Predicting about 14 hours (mean) or 7 hours (median) for
+    every request gets R² ≈ 0 and only ~15% of requests within 2×. Every
+    real model reaches ~60%, which proves the features carry the
+    information. The median baseline even has a negative R² (−0.10):
+    R² is measured against the mean, so a constant other than the mean
+    scores below 0, although its typical error is smaller (7.1 h vs
+    13.3 h).
+
+Q70. Why is a single Decision Tree worse than the simple lookup table?
+A:  Overfitting. A deeper tree keeps lowering training error (1.10 → 0.84
+    RMSE from depth 8 to 25), but validation error is lowest at depth 16
+    and then rises: the tree starts memorising Jan–Aug details. Even at
+    its best depth, one tree can only represent a limited set of
+    combinations, and its splits are brittle on new months (test R²
+    0.737 vs 0.782 for the lookup). Averaging 60 trees (Random Forest)
+    lifts it to 0.786; boosting (LightGBM, XGBoost) to 0.786–0.788.
+
+Q71. XGBoost scored slightly better than LightGBM. Why not use it?
+A:  The difference is tiny (R² 0.788 vs 0.786, RMSE 0.994 vs 0.998), and
+    LightGBM has more predictions within 2× (61.3% vs 61.1%); both have the
+    same validation score (0.921). LightGBM trains about 2× faster, which
+    matters for monthly retraining, and its quantile objective gives the
+    likely range in predict.py. Either would be a reasonable choice.
+

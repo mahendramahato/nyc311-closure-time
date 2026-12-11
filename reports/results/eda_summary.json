@@ -7,6 +7,50 @@
     "0.9": 383.07,
     "0.99": 3672.67
   },
+  "closed_within_pct": {
+    "All requests": {
+      "1 hour": 23.1,
+      "4 hours": 44.0,
+      "1 day": 62.0,
+      "1 week": 84.3,
+      "1 month": 93.2
+    },
+    "NYPD": {
+      "1 hour": 42.8,
+      "4 hours": 80.9,
+      "1 day": 99.0,
+      "1 week": 100.0,
+      "1 month": 100.0
+    },
+    "HPD": {
+      "1 hour": 0.3,
+      "4 hours": 1.4,
+      "1 day": 13.4,
+      "1 week": 64.7,
+      "1 month": 87.1
+    },
+    "DSNY": {
+      "1 hour": 10.1,
+      "4 hours": 12.4,
+      "1 day": 38.8,
+      "1 week": 89.3,
+      "1 month": 97.4
+    },
+    "DOT": {
+      "1 hour": 5.3,
+      "4 hours": 16.5,
+      "1 day": 37.0,
+      "1 week": 71.8,
+      "1 month": 94.2
+    },
+    "DEP": {
+      "1 hour": 11.3,
+      "4 hours": 22.8,
+      "1 day": 49.0,
+      "1 week": 87.0,
+      "1 month": 98.0
+    }
+  },
   "by_agency": [
     {
       "agency": "NYPD",
@@ -114,7 +158,148 @@
       "share_%": 0.1
     }
   ],
+  "closed_at_midnight_pct": 2.8,
+  "borough": [
+    {
+      "borough": "QUEENS",
+      "requests": 837438,
+      "median_hours": 4.08,
+      "mean_hours": 181.43,
+      "adj_pct": -2.75
+    },
+    {
+      "borough": "BROOKLYN",
+      "requests": 1037547,
+      "median_hours": 6.6,
+      "mean_hours": 171.35,
+      "adj_pct": -1.61
+    },
+    {
+      "borough": "BRONX",
+      "requests": 816631,
+      "median_hours": 9.96,
+      "mean_hours": 164.6,
+      "adj_pct": 10.79
+    },
+    {
+      "borough": "MANHATTAN",
+      "requests": 688907,
+      "median_hours": 11.02,
+      "mean_hours": 260.07,
+      "adj_pct": -4.32
+    },
+    {
+      "borough": "STATEN ISLAND",
+      "requests": 128152,
+      "median_hours": 15.88,
+      "mean_hours": 190.34,
+      "adj_pct": -2.99
+    }
+  ],
+  "zip_median_range": [
+    0.4,
+    1269.6
+  ],
+  "top10_share_by_borough": {
+    "BRONX": {
+      "Illegal Parking": 10.3,
+      "Noise - Residential": 25.6,
+      "HEAT/HOT WATER": 13.7,
+      "Noise - Street/Sidewalk": 5.7,
+      "Blocked Driveway": 3.3,
+      "UNSANITARY CONDITION": 4.7,
+      "PLUMBING": 3.0,
+      "Abandoned Vehicle": 1.2,
+      "Noise - Commercial": 0.9,
+      "Street Condition": 0.8
+    },
+    "BROOKLYN": {
+      "Illegal Parking": 22.0,
+      "Noise - Residential": 10.0,
+      "HEAT/HOT WATER": 7.9,
+      "Noise - Street/Sidewalk": 3.9,
+      "Blocked Driveway": 6.0,
+      "UNSANITARY CONDITION": 3.4,
+      "PLUMBING": 1.9,
+      "Abandoned Vehicle": 1.9,
+      "Noise - Commercial": 2.1,
+      "Street Condition": 1.7
+    },
+    "MANHATTAN": {
+      "Illegal Parking": 9.4,
+      "Noise - Residential": 9.5,
+      "HEAT/HOT WATER": 11.1,
+      "Noise - Street/Sidewalk": 7.6,
+      "Blocked Driveway": 0.6,
+      "UNSANITARY CONDITION": 3.6,
+      "PLUMBING": 2.3,
+      "Abandoned Vehicle": 0.4,
+      "Noise - Commercial": 3.1,
+      "Street Condition": 1.7
+    },
+    "QUEENS": {
+      "Illegal Parking": 21.8,
+      "Noise - Residential": 8.9,
+      "HEAT/HOT WATER": 4.9,
+      "Noise - Street/Sidewalk": 3.7,
+      "Blocked Driveway": 8.9,
+      "UNSANITARY CONDITION": 1.9,
+      "PLUMBING": 1.0,
+      "Abandoned Vehicle": 3.6,
+      "Noise - Commercial": 1.6,
+      "Street Condition": 2.6
+    },
+    "STATEN ISLAND": {
+      "Illegal Parking": 13.6,
+      "Noise - Residential": 8.0,
+      "HEAT/HOT WATER": 2.5,
+      "Noise - Street/Sidewalk": 1.7,
+      "Blocked Driveway": 4.0,
+      "UNSANITARY CONDITION": 2.0,
+      "PLUMBING": 1.1,
+      "Abandoned Vehicle": 4.1,
+      "Noise - Commercial": 1.0,
+      "Street Condition": 4.6
+    }
+  },
+  "community_board_median_range": [
+    0.9,
+    1677.2
+  ],
+  "community_board_adj_range_pct": [
+    -33.6,
+    62.9
+  ],
+  "unusually_long_by_borough_pct": {
+    "STATEN ISLAND": 6.3,
+    "BROOKLYN": 9.0,
+    "MANHATTAN": 9.5,
+    "QUEENS": 10.0,
+    "BRONX": 12.2
+  },
   "top_location_share_pct": 3.29,
+  "heat_share_by_month_pct": [
+    19.7,
+    16.5,
+    9.6,
+    6.3,
+    2.5,
+    1.5,
+    1.0,
+    1.0,
+    1.2,
+    9.9,
+    16.1,
+    19.7
+  ],
+  "volume_vs_duration_spearman": 0.122,
+  "monthly_volume_vs_median_spearman": {
+    "NYPD": -0.52,
+    "HPD": -0.77,
+    "DSNY": 0.08,
+    "DOT": -0.22,
+    "DEP": -0.52
+  },
   "single_column_r2": {
     "address_type": 0.002,
     "borough": 0.006,
@@ -128,5 +313,45 @@
     "agency": 0.635,
     "complaint_type": 0.762,
     "descriptor": 0.778
-  }
+  },
+  "extra_r2_over_descriptor": {
+    "incident_zip": 0.0315,
+    "police_precinct": 0.0282,
+    "community_board": 0.0272,
+    "borough": 0.0109,
+    "open_data_channel_type": 0.0018,
+    "location_type": 0.0014
+  },
+  "repeat_requests": [
+    {
+      "prior_24h": "0",
+      "share": "73.42",
+      "median_hours": "12.99",
+      "adj_pct": "5.13"
+    },
+    {
+      "prior_24h": "1",
+      "share": "10.67",
+      "median_hours": "3.05",
+      "adj_pct": "-6.8"
+    },
+    {
+      "prior_24h": "2\u20134",
+      "share": "6.65",
+      "median_hours": "2.33",
+      "adj_pct": "-13.53"
+    },
+    {
+      "prior_24h": "5\u201319",
+      "share": "3.5",
+      "median_hours": "1.17",
+      "adj_pct": "-21.41"
+    },
+    {
+      "prior_24h": "20+",
+      "share": "4.5",
+      "median_hours": "1.43",
+      "adj_pct": "-8.26"
+    }
+  ]
 }

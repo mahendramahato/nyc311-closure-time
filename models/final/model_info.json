@@ -1,15 +1,15 @@
 {
   "model": "LightGBM (median + 10%/90% quantile models)",
   "trained_on_months": "2025-01..2025-10",
-  "num_boost_round": 145,
+  "num_boost_round": 187,
   "test_period": "2025-11..2025-12",
   "test_metrics": {
-    "R2_log": 0.8091409699148594,
-    "RMSE_log": 0.9431066130418329,
-    "MAE_log": 0.6781873805550922,
-    "MAE_hours": 148.81811598611125,
-    "MedAE_hours": 5.454722222222223,
-    "Within_2x_pct": 64.11396664595054
+    "R2_log": 0.8088940993949322,
+    "RMSE_log": 0.9437163562128003,
+    "MAE_log": 0.6789234537391851,
+    "MAE_hours": 148.36445979415177,
+    "MedAE_hours": 5.4869444444444415,
+    "Within_2x_pct": 64.08707860645893
   },
-  "range_coverage_pct": 71.21337510908172
+  "range_coverage_pct": 71.88299999677987
 }

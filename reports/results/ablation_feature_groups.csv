@@ -1,0 +1,6 @@
+variant,n_features,trees,val_RMSE_log,test_RMSE_log,test_R2_log,test_Within_2x_pct,test_MedAE_hours,test_RMSE_change_%
+All features,32,150,0.9207,0.9987,0.786,61.3307,6.2731,0.0
+without workload,29,103,0.9372,1.0084,0.7818,61.1376,6.7657,0.9737
+without geography,23,121,0.942,0.9919,0.7889,59.9877,5.4849,-0.6798
+without time,19,92,0.9227,0.9823,0.7929,61.1184,6.0624,-1.6356
+request type only,7,73,0.9698,0.9972,0.7866,59.4528,5.7956,-0.1504
